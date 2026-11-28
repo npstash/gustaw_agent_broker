@@ -58,7 +58,7 @@ Run it as the user that deploys, not as root.
 
 - Service user: `SERVICE_USER` of `config/service.env` in the folder of the override file. The container then runs as the service user, and the configuration folder is the folder of the service user. `prepare.sh` makes it with `sudo -u`. The deploy folder stays in the home of the user that deploys.
 - Grants files: `prepare.sh` copies `hostops-grants.yaml` and `vaultkeeper-grants.yaml` of the project, and each `.override.yaml` of the folder of the override file, into the deploy folder. It replaces each `${NAME}` with its value in `.env`. The project has no grants file of its own: the grants are host values.
-- Container control: with `hostops-grants.override.yaml` beside the override file, the host operation service hostops controls the agent containers. The container gets no Docker socket. Set `docker.hostops` in `local.yaml`, and mount `/run/gustaw` read-only with the override file. Without a hostops grants file, `prepare.sh` adds `compose.docker-socket.yaml`: the Docker socket and its group.
+- Container control: with `hostops-grants.override.yaml` beside the override file, the host operation service hostops controls the agent containers. The container gets no Docker socket. Set `docker.hostops` in `local.yaml`, and mount `/run/gustaw` read-only with the override file. Only this override file selects hostops. Without it, `prepare.sh` adds `compose.docker-socket.yaml`: the Docker socket and its group.
 - The container has a read-only rootfs and `no-new-privileges`. `HOME` and `/tmp` are tmpfs.
 
 Local configuration: write `local.yaml` into `${XDG_CONFIG_HOME:-$HOME/.config}/gustaw/agent_broker/`. Restart the container to apply it.

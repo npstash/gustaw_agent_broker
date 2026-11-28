@@ -354,6 +354,16 @@ def test_hostops_grants_give_no_docker_socket(layout: Layout) -> None:
     assert not (layout.deploy_dir / "hostops-grants.yaml").exists()
 
 
+def test_only_the_override_of_the_host_selects_hostops(layout: Layout) -> None:
+    """A hostops-grants.yaml of the project does not select hostops: the grants of the broker are host values."""
+    (layout.project / "hostops-grants.yaml").write_text("list-containers: {}\n")
+    result = layout.run("--no-up")
+    assert result.returncode == 0, result.stderr
+    assert "container control: hostops" not in result.stdout
+    assert f"DOCKER_GID={layout.socket.stat().st_gid}" in layout.env_lines()
+    assert (layout.deploy_dir / "compose.docker-socket.yaml").exists()
+
+
 def test_old_grants_files_go_away_without_a_source(layout: Layout) -> None:
     layout.deploy_dir.mkdir(parents=True)
     (layout.deploy_dir / "hostops-grants.override.yaml").write_text("old")

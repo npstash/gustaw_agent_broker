@@ -9,9 +9,10 @@
 # Without a service user, the process runs as the user that deploys, with the XDG folders of this user.
 # Grants files: hostops-grants.yaml and vaultkeeper-grants.yaml of the project, and each .override.yaml of the folder
 # of FILE. The script replaces each ${NAME} with its value in .env and writes them into the deploy folder, mode 644.
-# Container control: with a hostops grants file, the broker uses the host operation service hostops, and the
-# container gets no Docker socket. Else the script copies compose.docker-socket.yaml into the deploy folder, adds it
-# to COMPOSE_FILE of .env, and finds the GID of the Docker socket.
+# Container control: with hostops-grants.override.yaml beside FILE, the broker uses the host operation service
+# hostops, and the container gets no Docker socket. Else the script copies compose.docker-socket.yaml into the deploy
+# folder, adds it to COMPOSE_FILE of .env, and finds the GID of the Docker socket. The grants of the broker are values
+# of the host: only the override file of the host selects hostops.
 # The script changes no host folder or file that exists. It replaces the files of the deploy folder.
 # The operator values are in config.env of the configuration folder, one KEY=VALUE in each line:
 #   AGENT_BROKER_DOCKER_SOCKET   the path of the Docker socket on the host (default /var/run/docker.sock); not used with hostops
@@ -74,9 +75,8 @@ as_owner() { if [[ -n "$SERVICE_USER" ]]; then act sudo -n -u "$SERVICE_USER" "$
 read_owner() { if [[ -n "$SERVICE_USER" ]]; then sudo -n -u "$SERVICE_USER" "$@"; else "$@"; fi; }
 VARS="HOST_UID HOST_GID HOST_CONFIG_HOME"
 
-# The container control: hostops if a hostops grants file exists, else the Docker socket.
+# The container control: hostops if the host gives hostops grants, else the Docker socket.
 hostops=0
-[[ -f "$PROJECT/hostops-grants.yaml" ]] && hostops=1
 [[ -n "$override_dir" && -f "$override_dir/hostops-grants.override.yaml" ]] && hostops=1
 if [[ $hostops -eq 1 ]]; then
     echo "prepare: container control: hostops; no Docker socket"
