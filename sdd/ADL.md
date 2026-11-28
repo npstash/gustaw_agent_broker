@@ -79,3 +79,4 @@ The commit ID of each entry of 20261114 and of 20261115-01 is the last commit of
 - 20261128-13 Opus-5.5 d354b9711eba A workspace name with a control character gives 400
 - 20261128-14 Opus-5.5 d354b9711eba certtool reads the vault entry of the TLS key from the host file of --config or from --entry; without both it stops before it writes
 - 20261128-15 Nestor a8f8d5ffdb53 prepare.sh selects hostops for the container control only if hostops-grants.override.yaml is beside the override file; a hostops-grants.yaml of the project does not select it
+- 20261128-16 Nestor db66e422a880 The image build installs ca-certificates from the live archive first and stops when the apt snapshot cannot be read
