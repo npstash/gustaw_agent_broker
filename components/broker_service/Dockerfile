@@ -40,7 +40,9 @@ WORKDIR /opt/gustaw/agent_broker/components/broker_service
 # requirements.txt has the editable installs of the component client and of this component.
 # The service finds config/ from its source folder, so it must stay an editable install.
 # The vault tool (maya/tools/auth), if a host mounts it, needs cryptography and keyring: the component client installs them.
-RUN pip install -r requirements.txt
+# The service does not use pip at run time: the removal removes pip and its vendored copies from the image.
+RUN pip install -r requirements.txt \
+    && python -m pip uninstall -y -q pip
 
 # compose.yaml sets the user of the container and its HOME, a tmpfs.
 
