@@ -80,7 +80,7 @@ The project names no vault entry:
 
 ```yaml
 credentials:
-  vault: vault-agent_broker
+  vault: vault-gustaw_agent_broker
   vaultkeeper: /run/gustaw/vaultkeeper.sock
   secrets:
     tls_private_key: {entry: "<vault entry of the TLS key>"}

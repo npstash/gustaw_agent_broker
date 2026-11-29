@@ -22,9 +22,9 @@ DEPENDENCIES = """[maya-agent-kit]
 ../maya
 ./maya
 
-[vault-agent_broker]
-../vault-agent_broker
-./vault-agent_broker
+[vault-gustaw_agent_broker]
+../vault-gustaw_agent_broker
+./vault-gustaw_agent_broker
 """
 # A fake docker. It records its arguments in the file named by FAKE_DOCKER_LOG.
 # "docker image ls" prints the tags of FAKE_DOCKER_TAGS, one in each line. "docker image rm" of a tag in
@@ -115,8 +115,8 @@ def layout(tmp_path: Path) -> Layout:
     base.mkdir()
     subprocess.run(["git", "clone", "-q", str(origin), str(base / "project")], check=True)
     make_repo(base / "maya", {"tools/auth/README.md": "tool", "other/x.txt": "x"})
-    (base / "vault-agent_broker").mkdir()
-    (base / "vault-agent_broker" / "README.md").write_text("vault")
+    (base / "vault-gustaw_agent_broker").mkdir()
+    (base / "vault-gustaw_agent_broker" / "README.md").write_text("vault")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "docker").write_text(FAKE_DOCKER)
@@ -221,18 +221,18 @@ def test_override_finds_the_vault_and_the_vault_tool(layout: Layout) -> None:
     override.write_text("services: {}\n")
     result = layout.run("--dry-run", "--override", str(override))
     assert result.returncode == 0, result.stderr
-    assert f"  VAULT_DIR={(layout.base / 'vault-agent_broker').resolve()}" in result.stdout
+    assert f"  VAULT_DIR={(layout.base / 'vault-gustaw_agent_broker').resolve()}" in result.stdout
     assert f"  VAULT_TOOL_DIR={(layout.base / 'maya').resolve()}/tools/auth" in result.stdout
 
 
 def test_override_with_a_nested_vault_works(layout: Layout) -> None:
-    shutil.move(str(layout.base / "vault-agent_broker"), str(layout.project / "vault-agent_broker"))
+    shutil.move(str(layout.base / "vault-gustaw_agent_broker"), str(layout.project / "vault-gustaw_agent_broker"))
     shutil.move(str(layout.base / "maya"), str(layout.project / "maya"))
     override = layout.base / "override.yaml"
     override.write_text("services: {}\n")
     result = layout.run("--dry-run", "--override", str(override))
     assert result.returncode == 0, result.stderr
-    assert f"  VAULT_DIR={(layout.project / 'vault-agent_broker').resolve()}" in result.stdout
+    assert f"  VAULT_DIR={(layout.project / 'vault-gustaw_agent_broker').resolve()}" in result.stdout
 
 
 def test_missing_override_file_stops(layout: Layout) -> None:
@@ -298,7 +298,7 @@ def test_real_run_pulls_builds_from_the_commit_and_starts(layout: Layout) -> Non
     assert f"HOST_UID={os.getuid()}" in env_lines and f"HOST_GID={os.getgid()}" in env_lines
     assert f"DOCKER_GID={layout.socket.stat().st_gid}" in env_lines
     assert f"GUSTAW_AGENT_BROKER_DOCKER_SOCKET={layout.socket}" in env_lines
-    assert f"VAULT_DIR={(layout.base / 'vault-agent_broker').resolve()}" in env_lines
+    assert f"VAULT_DIR={(layout.base / 'vault-gustaw_agent_broker').resolve()}" in env_lines
     assert (layout.deploy_dir / "compose.docker-socket.yaml").is_file()
     deploy = layout.deploy_dir
     assert f"COMPOSE_FILE={deploy}/compose.yaml:{deploy}/compose.docker-socket.yaml:{deploy}/compose.override.yaml" in env_lines

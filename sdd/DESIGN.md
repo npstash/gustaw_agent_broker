@@ -492,7 +492,7 @@ The broker service gets its secrets with `secrets_proxy`, a copy of the referenc
 - The image `gustaw_agent_broker:<commit>` and `gustaw_agent_broker:latest` is built from `ubuntu:26.04` with Python 3.14 in a venv. It holds the committed code of the project (both components) in `/opt/gustaw_agent_broker`. It holds no secret, no vault and no part of maya-agent-kit.
 - `BASE_IMAGE` of the `Dockerfile` pins the base image with its digest. The label `gustaw.base.image` of the image holds it.
 - A host with vaultkeeper and hostops mounts `/run/gustaw` read-only at `/run/gustaw` with `compose.override.yaml`. The container then has no vault, no vault tool and no Docker socket.
-- A host with a vault and without vaultkeeper mounts the vault at `/opt/<vault>` and the vault tool at `/opt/maya/tools/auth` with `compose.override.yaml`. The paths of `dependencies.txt` (`../vault-agent_broker`, `../maya`) find them.
+- A host with a vault and without vaultkeeper mounts the vault at `/opt/<vault>` and the vault tool at `/opt/maya/tools/auth` with `compose.override.yaml`. The paths of `dependencies.txt` (`../vault-gustaw_agent_broker`, `../maya`) find them.
 - The container runs as the service user of the host, if the host names one: `SERVICE_USER` of `config/service.env` beside the override file. Else it runs as the user of `prepare.sh`. `prepare.sh` gives the UID and the GID (`HOST_UID`, `HOST_GID`). The process never runs as root.
 - The container has a read-only rootfs and `no-new-privileges`. hostops and vaultkeeper refuse a caller without them. HOME is the `tmpfs` `/home/gustaw_agent_broker` of the process user. It holds the scratch folder of the TLS key. `/tmp` is a `tmpfs` of the process user too.
 - Container control: a host with hostops gives `hostops-grants.override.yaml` beside the override file, and HOSTOPS_SOCKET in `local.yaml`. Then the container gets no Docker socket and no group of it. A `hostops-grants.yaml` of the project does not select hostops: the grants are host values. A host without `hostops-grants.override.yaml` gets `compose.docker-socket.yaml`: `prepare.sh` copies it into the deploy folder and adds it to `COMPOSE_FILE` of `.env`. It mounts the Docker socket and adds its group (`group_add`, variable `DOCKER_GID`).
@@ -553,7 +553,7 @@ The decisions are in [ADL.md](ADL.md). This project has no ADR.
 | DOCKER_SOCKET | `/var/run/docker.sock` | — | `docker.socket` | Path of the Docker socket. Used only if HOSTOPS_SOCKET is empty |
 | HOSTOPS_SOCKET | empty | — | `docker.hostops` | The socket of hostops, e.g. `/run/gustaw/hostops.sock`. Empty: the Docker socket |
 | HOSTOPS_LINE_MAX | 16 | MiB | — | Maximum of one answer line of hostops |
-| VAULT | empty | — | `credentials.vault` | The name of the vault, e.g. `vault-agent_broker`. `dependencies.txt` gives its folder. Empty: the secrets come from the environment |
+| VAULT | empty | — | `credentials.vault` | The name of the vault, e.g. `vault-gustaw_agent_broker`. `dependencies.txt` gives its folder. Empty: the secrets come from the environment |
 | VAULTKEEPER | empty | — | `credentials.vaultkeeper` | The socket of the daemon vaultkeeper, e.g. `/run/gustaw/vaultkeeper.sock`. With VAULT: the secrets come from vaultkeeper. Empty: no vaultkeeper |
 | FOLDER_WAIT | 5 | s | — | The provider `opencode`: maximum wait for a new workspace folder |
 | FOLDER_POLL | 0.1 | s | — | The provider `opencode`: interval of the checks of a new workspace folder |

@@ -19,7 +19,7 @@ cert:
   names: [{names}]
   validity_years: {years}
 credentials:
-  vault: vault-agent_broker
+  vault: vault-gustaw_agent_broker
   secrets:
     tls_private_key: {{entry: "Example TLS 01"}}
 """
@@ -82,7 +82,7 @@ def test_default_configuration_follows_the_design() -> None:
     conf = cfg.ConfigFile(certtool.CONFIG_FILE, certtool.VALIDATORS)
     assert conf.get_list("cert.names") == ["localhost", "127.0.0.1"]
     assert conf.get_int("cert.validity_years") == 10
-    assert conf.get_str("credentials.vault") == "vault-agent_broker"
+    assert conf.get_str("credentials.vault") == "vault-gustaw_agent_broker"
     assert conf.get_str_map("credentials.secrets.tls_private_key") == {"key": "private_key"}   # no vault entry
     assert vault.resolve_path(certtool.PROJECT, conf.get_str("cert.file")) == certtool.PROJECT / "tls" / "server.crt"
 

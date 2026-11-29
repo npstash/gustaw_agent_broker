@@ -22,7 +22,7 @@ set -euo pipefail
 SERVICE="gustaw_agent_broker"
 APP_FOLDER="gustaw_agent_broker"
 # The vault of the service, and the repository of the vault tool, as in dependencies.txt.
-VAULT="vault-agent_broker"
+VAULT="vault-gustaw_agent_broker"
 MAYA="maya-agent-kit"
 # The daemons of the host that read a grants file of the deploy folder.
 DAEMONS="hostops vaultkeeper"

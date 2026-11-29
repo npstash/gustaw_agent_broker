@@ -7,6 +7,6 @@ cert:
   validity_years: 10                  # CERT_VALIDITY
 # The file of --config gives the vault entry of the private key, e.g. tls_private_key: {entry: "<vault entry>"}.
 credentials:
-  vault: vault-agent_broker          # the name of the vault; dependencies.txt finds it
+  vault: vault-gustaw_agent_broker          # the name of the vault; dependencies.txt finds it
   secrets:
     tls_private_key: {key: private_key}

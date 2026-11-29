@@ -7,8 +7,8 @@
 ./maya
 ./maya-agent-kit
 
-[vault-agent_broker]
-../../../vaults/vault-agent_broker
-../vaults/vault-agent_broker
-../vault-agent_broker
-./vault-agent_broker
+[vault-gustaw_agent_broker]
+../../../vaults/vault-gustaw_agent_broker
+../vaults/vault-gustaw_agent_broker
+../vault-gustaw_agent_broker
+./vault-gustaw_agent_broker

@@ -99,7 +99,7 @@ def test_vault_find_gives_a_secret_error(tmp_path: Path, monkeypatch: pytest.Mon
 def test_project_dependencies_file_finds_both_submodules() -> None:
     project = Path(__file__).resolve().parents[3]
     sections = dependencies.dependencies(project)
-    assert set(sections) == {"maya-agent-kit", "vault-agent_broker"}
+    assert set(sections) == {"maya-agent-kit", "vault-gustaw_agent_broker"}
     assert dependencies.find("maya-agent-kit", Path(__file__).resolve().parents[1]).is_dir()
 
 
