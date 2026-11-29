@@ -29,7 +29,7 @@ RUN apt-get update -q \
     && apt-get install -y -q --no-install-recommends ca-certificates \
     && apt-get update -q --snapshot "$APT_SNAPSHOT" --error-on=any \
     && apt-get upgrade -y -q \
-    && apt-get install -y --no-install-recommends python3 python3-venv python3-pip ca-certificates \
+    && apt-get install -y --no-install-recommends python3 python3-venv ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && python3 -m venv /opt/venv
 

@@ -138,7 +138,7 @@ def test_dry_run_gives_the_steps_in_order_and_runs_nothing(layout: Layout) -> No
     result = layout.run("--dry-run")
     assert result.returncode == 0, result.stderr
     names = steps(result.stdout)
-    assert [n.split()[0] for n in names] == ["check", "pull", "build", "prepare", "run", "done"]
+    assert [n.split()[0] for n in names] == ["check", "pull", "build", "remove", "prepare", "run", "done"]
     lines = result.stdout.splitlines()
     pull = lines.index("update: would run: git -C " + str(layout.project) + " pull --ff-only")
     build = next(i for i, line in enumerate(lines) if "docker build" in line)
@@ -264,9 +264,10 @@ def test_real_run_pulls_builds_from_the_commit_and_starts(layout: Layout) -> Non
     assert not (context / "opt" / "gustaw" / "maya").exists()       # the image holds no part of maya-agent-kit
     commit = git(layout.project, "rev-parse", "--short=12", "HEAD")
     calls = layout.docker_calls()
-    assert len(calls) == 2
+    assert len(calls) == 3
     assert calls[0].startswith(f"docker build -t agent_broker:{commit} -t agent_broker:latest")
-    assert calls[1] == f"docker compose --project-directory {layout.deploy_dir} up -d"
+    assert calls[1] == "docker image ls agent_broker --format {{.CreatedAt}}|{{.Tag}}"
+    assert calls[2] == f"docker compose --project-directory {layout.deploy_dir} up -d"
     assert layout.config_dir.is_dir()
     assert (layout.deploy_dir / "compose.yaml").read_text() == (PROJECT / "compose.yaml").read_text()
     assert (layout.deploy_dir / "compose.override.yaml").read_text() == "services: {}\n"
@@ -286,7 +287,7 @@ def test_real_run_without_override_removes_an_old_override(layout: Layout) -> No
     result = layout.run("--no-up")
     assert result.returncode == 0, result.stderr
     assert not (layout.deploy_dir / "compose.override.yaml").exists()
-    assert [c.split()[1] for c in layout.docker_calls()] == ["build"]
+    assert [c.split()[1] for c in layout.docker_calls()] == ["build", "image"]
     assert not any(line.startswith("VAULT_DIR=") for line in layout.env_lines())
 
 
