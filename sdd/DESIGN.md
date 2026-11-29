@@ -490,6 +490,7 @@ The broker service gets its secrets with `secrets_proxy`, a copy of the referenc
 - The target environment: Ubuntu Server 26.04 LTS, Docker Engine with the rootful daemon.
 - The broker runs as one Docker container on the target host, with the host network.
 - The image `agent_broker:<commit>` and `agent_broker:latest` is built from `ubuntu:26.04` with Python 3.14 in a venv. It holds the committed code of the project (both components) in `/opt/gustaw/agent_broker`. It holds no secret, no vault and no part of maya-agent-kit.
+- `BASE_IMAGE` of the `Dockerfile` pins the base image with its digest. The label `gustaw.base.image` of the image holds it.
 - A host with vaultkeeper and hostops mounts `/run/gustaw` read-only at `/run/gustaw` with `compose.override.yaml`. The container then has no vault, no vault tool and no Docker socket.
 - A host with a vault and without vaultkeeper mounts the vault at `/opt/gustaw/<vault>` and the vault tool at `/opt/gustaw/maya/tools/auth` with `compose.override.yaml`. The paths of `dependencies.txt` (`../vault-agent_broker`, `../maya`) find them.
 - The container runs as the service user of the host, if the host names one: `SERVICE_USER` of `config/service.env` beside the override file. Else it runs as the user of `prepare.sh`. `prepare.sh` gives the UID and the GID (`HOST_UID`, `HOST_GID`). The process never runs as root.
