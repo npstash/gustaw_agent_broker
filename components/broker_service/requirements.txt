@@ -2,3 +2,5 @@
 -e ../client
 -e .
 lingua-language-detector==2.2.0
+# pip of the venv seed (python3 -m venv) is older: this pin upgrades it.
+pip==26.2.0
