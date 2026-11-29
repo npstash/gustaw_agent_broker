@@ -3,24 +3,26 @@
 #   update.sh [--override FILE]    pull the current branch, build the image from the committed code, run prepare.sh, start the container
 #   update.sh --no-up ...          do all steps except "docker compose up -d"
 #   update.sh --pull ...           build with the newest base image of the tag; no effect for a base image with a digest
+#   update.sh --purge ...          after the build, remove each image <service>:<commit> of an earlier build
 #   update.sh --dry-run ...        print the steps; run no git command and no Docker command that changes something
 # The script does not switch the branch. It never prints a secret. It stops at the first error with a non-zero exit code.
 # prepare.sh gives the operator values of config.env.
 set -euo pipefail
 
-SERVICE="agent_broker"
+SERVICE="gustaw_agent_broker"
 
 main() {
-    local dry=0 up=1 pull=0 project step=0
+    local dry=0 up=1 pull=0 purge=0 project step=0
     local -a prepare_args=()
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --dry-run) dry=1; prepare_args+=("--dry-run"); shift ;;
             --no-up) up=0; shift ;;
             --pull) pull=1; shift ;;
+            --purge) purge=1; shift ;;
             --override) [[ $# -ge 2 ]] || { echo "update: --override needs a file" >&2; return 2; }
                 prepare_args+=("--override" "$(realpath "$2")"); shift 2 ;;
-            *) echo "usage: update.sh [--dry-run] [--no-up] [--pull] [--override FILE]" >&2; return 2 ;;
+            *) echo "usage: update.sh [--dry-run] [--no-up] [--pull] [--purge] [--override FILE]" >&2; return 2 ;;
         esac
     done
     project="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -31,21 +33,19 @@ main() {
     act() { if [[ $dry -eq 1 ]]; then printf 'update: would run: %s\n' "$*"; else "$@"; fi; }
     git_() { git -C "$project" "$@"; }
 
-    # The images <service>:<commit> of earlier builds. Keep the newest earlier one for a rollback.
+    # --purge: remove each image <service>:<commit> of an earlier build. <service>:latest and the current commit stay.
     # Docker does not remove an image that a container uses: such an image stays, with a warning.
-    remove_old_images() {
-        local current="$1" tag kept=0
+    purge_old_images() {
+        local current="$1" tag
         if [[ $dry -eq 1 ]]; then
-            printf 'update: would run: docker image rm of each %s:<commit> except %s and the newest earlier one\n' \
-                "$SERVICE" "$current"
+            printf 'update: would run: docker image rm of each %s:<commit> except latest and %s\n' "$SERVICE" "$current"
             return 0
         fi
         while IFS= read -r tag; do
             [[ "$tag" == "latest" || "$tag" == "$current" || "$tag" == "<none>" ]] && continue
-            if [[ $kept -eq 0 ]]; then kept=1; continue; fi
-            act docker image rm "$SERVICE:$tag" \
+            docker image rm "$SERVICE:$tag" \
                 || printf 'update: warning: a container uses %s:%s: it stays\n' "$SERVICE" "$tag" >&2
-        done < <(docker image ls "$SERVICE" --format '{{.CreatedAt}}|{{.Tag}}' | sort -r | cut -d'|' -f2)
+        done < <(docker image ls "$SERVICE" --format '{{.Tag}}')
     }
 
     # 1. The branch and the work tree.
@@ -67,11 +67,11 @@ main() {
     commit="$(git_ rev-parse --short=12 HEAD)"
     note "build the image $SERVICE:$commit from the committed code"
     act rm -rf "$context"
-    act mkdir -p "$context/opt/gustaw/agent_broker"
+    act mkdir -p "$context/opt/gustaw_agent_broker"
     if [[ $dry -eq 1 ]]; then
-        printf 'update: would run: git archive HEAD of the project into %s\n' "$context/opt/gustaw/agent_broker"
+        printf 'update: would run: git archive HEAD of the project into %s\n' "$context/opt/gustaw_agent_broker"
     else
-        git_ archive HEAD | tar -x -C "$context/opt/gustaw/agent_broker"
+        git_ archive HEAD | tar -x -C "$context/opt/gustaw_agent_broker"
         # One fixed time for all files: Docker then reuses the layers of files that did not change.
         find "$context" -exec touch -h -d @0 {} +
     fi
@@ -81,15 +81,17 @@ main() {
         printf 'update: warning: the Dockerfile pins the base image with a digest: --pull has no effect\n' >&2
     fi
     act docker build "${build_args[@]}" -t "$SERVICE:$commit" -t "$SERVICE:latest" \
-        --build-arg "AGENT_BROKER_COMMIT=$commit" \
-        --build-arg "AGENT_BROKER_COMMIT_DATE=$(git_ log -1 --format=%cI)" \
-        --build-arg "AGENT_BROKER_COMMIT_SUBJECT=$(git_ log -1 --format=%s)" \
-        -f "$context/opt/gustaw/agent_broker/components/broker_service/Dockerfile" "$context"
+        --build-arg "GUSTAW_AGENT_BROKER_COMMIT=$commit" \
+        --build-arg "GUSTAW_AGENT_BROKER_COMMIT_DATE=$(git_ log -1 --format=%cI)" \
+        --build-arg "GUSTAW_AGENT_BROKER_COMMIT_SUBJECT=$(git_ log -1 --format=%s)" \
+        -f "$context/opt/gustaw_agent_broker/components/broker_service/Dockerfile" "$context"
+
+    if [[ $purge -eq 1 ]]; then
+        note "remove the old images (--purge): keep $SERVICE:latest and $SERVICE:$commit"
+        purge_old_images "$commit"
+    fi
 
     # 4. The host folders, the deploy folder and .env.
-    note "remove the old images: keep $SERVICE:latest, $SERVICE:$commit and the newest earlier commit"
-    remove_old_images "$commit"
-
     note "prepare the deploy folder"
     "$project/prepare.sh" "${prepare_args[@]}" || fail "prepare.sh failed"
 

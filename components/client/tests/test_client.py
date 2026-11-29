@@ -16,10 +16,10 @@ from pathlib import Path
 import pytest
 from fake_broker import PASSWORD, USERNAME, FakeBroker, Request, TlsFiles, make_tls_files
 
-import agent_broker_client as abc_
-from agent_broker_client import messages, models, sse
-from agent_broker_client import stream as stream_module
-from agent_broker_client.jsontypes import JsonObject, JsonValue
+import gustaw_agent_broker_client as abc_
+from gustaw_agent_broker_client import messages, models, sse
+from gustaw_agent_broker_client import stream as stream_module
+from gustaw_agent_broker_client.jsontypes import JsonObject, JsonValue
 
 HEARTBEAT = 0.4      # only for the tests of the heartbeat timeout
 NO_TIMEOUT = 30.0    # the heartbeat timeout of each other test: a slow machine causes no reconnect

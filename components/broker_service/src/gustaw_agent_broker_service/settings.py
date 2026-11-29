@@ -1,7 +1,7 @@
 """The configuration of the broker service.
 
 ``config/config.yaml`` holds the default values. The optional local file ``local.yaml`` of the configuration
-folder ``${XDG_CONFIG_HOME:-$HOME/.config}/gustaw/agent_broker/`` replaces values of the same keys. A local file cannot add a key,
+folder ``${XDG_CONFIG_HOME:-$HOME/.config}/gustaw_agent_broker/`` replaces values of the same keys. A local file cannot add a key,
 so it cannot add an agent. A relative path of ``cert.file`` starts at the configuration folder.
 """
 from __future__ import annotations
@@ -10,15 +10,15 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from agent_broker_client import RECONNECT_INTERVAL_S
-from agent_broker_client import config as cfg
-from agent_broker_client.jsontypes import JsonObject, JsonValue
-from agent_broker_client.vault import resolve_path
+from gustaw_agent_broker_client import RECONNECT_INTERVAL_S
+from gustaw_agent_broker_client import config as cfg
+from gustaw_agent_broker_client.jsontypes import JsonObject, JsonValue
+from gustaw_agent_broker_client.vault import resolve_path
 
 PROJECT = Path(__file__).resolve().parents[2]
 CONFIG_FILE = PROJECT / "config" / "config.yaml"
 # The folder of the service below each XDG base folder.
-APP_FOLDER = Path("gustaw") / "agent_broker"
+APP_FOLDER = Path("gustaw_agent_broker")
 
 
 def xdg_folder(variable: str, default: str) -> Path:

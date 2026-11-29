@@ -13,7 +13,7 @@ agents:
     enabled: true
     provider: agent_api
     url: http://127.0.0.1:38444
-    container: claude_code_server
+    container: gustaw_claude_server
   opencode:
     enabled: false           # a host enables it in local.yaml
     provider: opencode
@@ -52,7 +52,7 @@ credentials:
   vault: ""                          # empty: no vault; or the name of the vault
   vaultkeeper: ""                    # empty: no vaultkeeper; or its socket, e.g. /run/gustaw/vaultkeeper.sock
   secrets:
-    tls_private_key: {key: private_key, env: AGENT_BROKER_TLS_PRIVATE_KEY}
-    api_username: {key: username, env: AGENT_BROKER_API_USERNAME}
-    api_password: {key: password, env: AGENT_BROKER_API_PASSWORD}
-    opencode_password: {key: password, env: AGENT_BROKER_OPENCODE_PASSWORD}
+    tls_private_key: {key: private_key, env: GUSTAW_AGENT_BROKER_TLS_PRIVATE_KEY}
+    api_username: {key: username, env: GUSTAW_AGENT_BROKER_API_USERNAME}
+    api_password: {key: password, env: GUSTAW_AGENT_BROKER_API_PASSWORD}
+    opencode_password: {key: password, env: GUSTAW_AGENT_BROKER_OPENCODE_PASSWORD}

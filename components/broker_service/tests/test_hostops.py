@@ -11,14 +11,14 @@ from fake_agent import FakeAgent
 from fake_hostops import FakeHostops
 from rig import CONTAINER, fake_secrets, make_tls, pending_tasks, settings_for, until
 
-import agent_broker_client as abc_
-from agent_broker_client.models import ContainerState
-from agent_broker_service.app import Broker, container_engine
-from agent_broker_service.docker import ContainerEvent, DockerEngine
-from agent_broker_service.errors import ContainerMissingError, DockerUnavailableError
-from agent_broker_service.hostops import HostopsEngine, HostopsError
-from agent_broker_service.settings import AgentSettings, Settings
-from agent_broker_service.tls import server_context
+import gustaw_agent_broker_client as abc_
+from gustaw_agent_broker_client.models import ContainerState
+from gustaw_agent_broker_service.app import Broker, container_engine
+from gustaw_agent_broker_service.docker import ContainerEvent, DockerEngine
+from gustaw_agent_broker_service.errors import ContainerMissingError, DockerUnavailableError
+from gustaw_agent_broker_service.hostops import HostopsEngine, HostopsError
+from gustaw_agent_broker_service.settings import AgentSettings, Settings
+from gustaw_agent_broker_service.tls import server_context
 
 SOCKET = "hostops.sock"
 type Test = Callable[[FakeHostops, HostopsEngine], Coroutine[object, object, None]]
@@ -47,9 +47,9 @@ def run(test: Test) -> None:
 
 def test_inspect_lists_the_containers_and_takes_the_exact_name(in_tmp: Path) -> None:
     async def test(fake: FakeHostops, engine: HostopsEngine) -> None:
-        fake.containers["claude_code_server"] = "paused"
-        assert (await engine.inspect("claude_code_server")).state is ContainerState.PAUSED
-        assert (await engine.inspect("claude_code_server_old")).state is ContainerState.EXITED
+        fake.containers["gustaw_claude_server"] = "paused"
+        assert (await engine.inspect("gustaw_claude_server")).state is ContainerState.PAUSED
+        assert (await engine.inspect("gustaw_claude_server_old")).state is ContainerState.EXITED
         assert (await engine.inspect("claude_code")).state is ContainerState.MISSING     # a prefix is not a name
         fake.containers["opencode"] = "removing"
         assert (await engine.inspect("opencode")).state is ContainerState.EXITED
@@ -63,11 +63,11 @@ def test_start_stop_and_restart_send_control_container(in_tmp: Path) -> None:
         await engine.stop("opencode")
         assert fake.containers["opencode"] == "exited"
         await engine.start("opencode")
-        await engine.restart("claude_code_server")
+        await engine.restart("gustaw_claude_server")
         assert fake.requests == [
             {"op": "control-container", "container": "opencode", "action": "stop"},
             {"op": "control-container", "container": "opencode", "action": "start"},
-            {"op": "control-container", "container": "claude_code_server", "action": "restart"}]
+            {"op": "control-container", "container": "gustaw_claude_server", "action": "restart"}]
 
     run(test)
 
@@ -117,22 +117,22 @@ def test_events_merge_one_watch_stream_for_each_container(in_tmp: Path) -> None:
         received: list[ContainerEvent] = []
 
         async def read() -> None:
-            async for event in engine.events(["opencode", "claude_code_server", "opencode"]):
+            async for event in engine.events(["opencode", "gustaw_claude_server", "opencode"]):
                 received.append(event)
 
         reader = asyncio.create_task(read())
-        await until(lambda: fake.open_watches("opencode") == 1 and fake.open_watches("claude_code_server") == 1)
-        assert sorted(str(r["containers"]) for r in fake.requests) == ["['claude_code_server']", "['opencode']"]
+        await until(lambda: fake.open_watches("opencode") == 1 and fake.open_watches("gustaw_claude_server") == 1)
+        assert sorted(str(r["containers"]) for r in fake.requests) == ["['gustaw_claude_server']", "['opencode']"]
         assert all(set(r) == {"op", "containers"} and r["op"] == "watch-containers" for r in fake.requests)
         fake.emit("opencode", "exec_start", execID="e1")             # not a lifecycle event
         fake.emit("opencode", "die", "137")
-        fake.emit("claude_code_server", "start")
+        fake.emit("gustaw_claude_server", "start")
         await until(lambda: len(received) == 2)
         assert ContainerEvent("opencode", "die", "137") in received
-        assert ContainerEvent("claude_code_server", "start", None) in received
+        assert ContainerEvent("gustaw_claude_server", "start", None) in received
         reader.cancel()
         await asyncio.wait([reader])
-        await until(lambda: fake.open_watches("opencode") == 0 and fake.open_watches("claude_code_server") == 0)
+        await until(lambda: fake.open_watches("opencode") == 0 and fake.open_watches("gustaw_claude_server") == 0)
 
     run(test)
 
@@ -141,9 +141,9 @@ def test_refused_watch_ends_the_events_with_an_error_and_closes_the_other_stream
     async def test(fake: FakeHostops, engine: HostopsEngine) -> None:
         fake.watch.discard("opencode")
         with pytest.raises(HostopsError, match="not-granted"):
-            async for _ in engine.events(["opencode", "claude_code_server"]):
+            async for _ in engine.events(["opencode", "gustaw_claude_server"]):
                 pass
-        await until(lambda: fake.open_watches("claude_code_server") == 0)
+        await until(lambda: fake.open_watches("gustaw_claude_server") == 0)
 
     run(test)
 

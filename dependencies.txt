@@ -1,5 +1,5 @@
-# Folders of the shareable submodules that agent_broker uses (rule submodule-dependencies of maya-agent-kit).
-# The layouts: agent_broker in projects/gustaw/ of a workspace, a clone next to agent_broker, a clone in agent_broker.
+# Folders of the shareable submodules that gustaw_agent_broker uses (rule submodule-dependencies of maya-agent-kit).
+# The layouts: gustaw_agent_broker in projects/gustaw/ of a workspace, a clone next to gustaw_agent_broker, a clone in gustaw_agent_broker.
 [maya-agent-kit]
 ../../../maya
 ../maya

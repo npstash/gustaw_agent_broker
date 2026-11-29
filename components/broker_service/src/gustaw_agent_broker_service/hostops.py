@@ -19,8 +19,8 @@ import contextlib
 import json
 from collections.abc import AsyncIterator, Iterable
 
-from agent_broker_client.jsontypes import JsonObject, JsonValue
-from agent_broker_client.models import ContainerState
+from gustaw_agent_broker_client.jsontypes import JsonObject, JsonValue
+from gustaw_agent_broker_client.models import ContainerState
 
 from . import logs
 from .docker import ContainerEngine, ContainerEvent, ContainerInfo, container_state, parse_event

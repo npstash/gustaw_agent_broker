@@ -13,8 +13,8 @@ from dataclasses import dataclass, field
 from aiohttp import web
 from aiohttp.typedefs import Handler
 
-from agent_broker_client import messages, sse
-from agent_broker_client.jsontypes import JsonObject, JsonValue
+from gustaw_agent_broker_client import messages, sse
+from gustaw_agent_broker_client.jsontypes import JsonObject, JsonValue
 
 CREATED_AT = "2026-11-16T10:00:00Z"
 # The agent does not know its name in the broker. It writes this name; the broker replaces it.

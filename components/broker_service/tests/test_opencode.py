@@ -10,11 +10,11 @@ from collections.abc import Callable, Coroutine
 import pytest
 from fake_opencode import PASSWORD, FakeOpencode
 
-from agent_broker_client.jsontypes import JsonObject, JsonValue
-from agent_broker_service.errors import AgentError, AgentUnavailableError
-from agent_broker_service.opencode import (OpencodeProvider, command_id, message_id, mkdir_command, permission_rules,
+from gustaw_agent_broker_client.jsontypes import JsonObject, JsonValue
+from gustaw_agent_broker_service.errors import AgentError, AgentUnavailableError
+from gustaw_agent_broker_service.opencode import (OpencodeProvider, command_id, message_id, mkdir_command, permission_rules,
                                            shell_ended)
-from agent_broker_service.provider import Event
+from gustaw_agent_broker_service.provider import Event
 
 type Test = Callable[[FakeOpencode, OpencodeProvider], Coroutine[object, object, None]]
 

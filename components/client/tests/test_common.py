@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from agent_broker_client import config as cfg
-from agent_broker_client import dependencies, secrets_proxy, vault
-from agent_broker_client.jsontypes import JsonValue
+from gustaw_agent_broker_client import config as cfg
+from gustaw_agent_broker_client import dependencies, secrets_proxy, vault
+from gustaw_agent_broker_client.jsontypes import JsonValue
 
 SAMPLE = """\
 # top comment

@@ -15,12 +15,12 @@
 # of the host: only the override file of the host selects hostops.
 # The script changes no host folder or file that exists. It replaces the files of the deploy folder.
 # The operator values are in config.env of the configuration folder, one KEY=VALUE in each line:
-#   AGENT_BROKER_DOCKER_SOCKET   the path of the Docker socket on the host (default /var/run/docker.sock); not used with hostops
+#   GUSTAW_AGENT_BROKER_DOCKER_SOCKET   the path of the Docker socket on the host (default /var/run/docker.sock); not used with hostops
 # A variable of the environment replaces the value of config.env.
 set -euo pipefail
 
-SERVICE="agent_broker"
-APP_FOLDER="gustaw/agent_broker"
+SERVICE="gustaw_agent_broker"
+APP_FOLDER="gustaw_agent_broker"
 # The vault of the service, and the repository of the vault tool, as in dependencies.txt.
 VAULT="vault-agent_broker"
 MAYA="maya-agent-kit"
@@ -29,7 +29,7 @@ DAEMONS="hostops vaultkeeper"
 # The compose file of the Docker socket, for a host without hostops.
 DOCKER_SOCKET_COMPOSE="compose.docker-socket.yaml"
 PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LOOKUP="$PROJECT/components/client/src/agent_broker_client/dependencies.py"
+LOOKUP="$PROJECT/components/client/src/gustaw_agent_broker_client/dependencies.py"
 
 fail() { echo "prepare: $*" >&2; exit 1; }
 
@@ -82,14 +82,14 @@ if [[ $hostops -eq 1 ]]; then
     echo "prepare: container control: hostops; no Docker socket"
 else
     CONFIG_ENV="$HOST_CONFIG_HOME/$APP_FOLDER/config.env"
-    if [[ -z "${AGENT_BROKER_DOCKER_SOCKET:-}" ]] && read_owner test -f "$CONFIG_ENV"; then
-        AGENT_BROKER_DOCKER_SOCKET="$(read_owner cat "$CONFIG_ENV" | sed -n 's/^AGENT_BROKER_DOCKER_SOCKET=//p' | tail -n 1)"
+    if [[ -z "${GUSTAW_AGENT_BROKER_DOCKER_SOCKET:-}" ]] && read_owner test -f "$CONFIG_ENV"; then
+        GUSTAW_AGENT_BROKER_DOCKER_SOCKET="$(read_owner cat "$CONFIG_ENV" | sed -n 's/^GUSTAW_AGENT_BROKER_DOCKER_SOCKET=//p' | tail -n 1)"
     fi
-    AGENT_BROKER_DOCKER_SOCKET="${AGENT_BROKER_DOCKER_SOCKET:-/var/run/docker.sock}"
-    DOCKER_GID="$(stat -c %g "$AGENT_BROKER_DOCKER_SOCKET" 2>/dev/null)" || fail "the Docker socket $AGENT_BROKER_DOCKER_SOCKET is not found"
+    GUSTAW_AGENT_BROKER_DOCKER_SOCKET="${GUSTAW_AGENT_BROKER_DOCKER_SOCKET:-/var/run/docker.sock}"
+    DOCKER_GID="$(stat -c %g "$GUSTAW_AGENT_BROKER_DOCKER_SOCKET" 2>/dev/null)" || fail "the Docker socket $GUSTAW_AGENT_BROKER_DOCKER_SOCKET is not found"
     COMPOSE_FILE="$DEPLOY_DIR/compose.yaml:$DEPLOY_DIR/$DOCKER_SOCKET_COMPOSE"
     [[ -z "$override" ]] || COMPOSE_FILE="$COMPOSE_FILE:$DEPLOY_DIR/compose.override.yaml"
-    VARS="$VARS DOCKER_GID AGENT_BROKER_DOCKER_SOCKET COMPOSE_FILE"
+    VARS="$VARS DOCKER_GID GUSTAW_AGENT_BROKER_DOCKER_SOCKET COMPOSE_FILE"
     echo "prepare: container control: the Docker socket"
 fi
 

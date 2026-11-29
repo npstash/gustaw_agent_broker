@@ -19,7 +19,7 @@ import contextlib
 import json
 from dataclasses import dataclass, field
 
-from agent_broker_client.jsontypes import JsonObject, JsonValue
+from gustaw_agent_broker_client.jsontypes import JsonObject, JsonValue
 
 ACTIONS = ("start", "stop", "restart")
 
@@ -28,10 +28,10 @@ ACTIONS = ("start", "stop", "restart")
 class FakeHostops:
     """``containers`` maps a container name to its Docker state. ``control`` and ``watch`` are the granted names."""
     socket_path: str
-    containers: dict[str, str] = field(default_factory=lambda: {"claude_code_server": "running", "opencode": "running",
-                                                                "claude_code_server_old": "exited"})
-    control: set[str] = field(default_factory=lambda: {"claude_code_server", "opencode"})
-    watch: set[str] = field(default_factory=lambda: {"claude_code_server", "opencode"})
+    containers: dict[str, str] = field(default_factory=lambda: {"gustaw_claude_server": "running", "opencode": "running",
+                                                                "gustaw_claude_server_old": "exited"})
+    control: set[str] = field(default_factory=lambda: {"gustaw_claude_server", "opencode"})
+    watch: set[str] = field(default_factory=lambda: {"gustaw_claude_server", "opencode"})
     list_granted: bool = True
     # A raw answer line instead of the answer of the next request, e.g. a line that is not JSON.
     raw_answer: bytes | None = None

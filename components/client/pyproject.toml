@@ -3,7 +3,7 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "agent-broker-client"
+name = "gustaw-agent-broker-client"
 version = "0.1.0"
 description = "The client library, the message schema and the certificate tool of the Agent Broker."
 requires-python = ">=3.12"
@@ -19,4 +19,4 @@ dependencies = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-agent_broker_client = ["*.json"]
+gustaw_agent_broker_client = ["*.json"]

@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 from aiohttp import web
 
-from agent_broker_client.jsontypes import JsonObject, JsonValue
+from gustaw_agent_broker_client.jsontypes import JsonObject, JsonValue
 
 CLOSE = b""
 
@@ -21,8 +21,8 @@ CLOSE = b""
 class FakeDocker:
     """The state of the fake engine. ``containers`` maps a container name to its Docker state."""
     socket_path: str
-    containers: dict[str, str] = field(default_factory=lambda: {"claude_code_server": "running"})
-    working_dirs: dict[str, str] = field(default_factory=lambda: {"claude_code_server": "/work"})
+    containers: dict[str, str] = field(default_factory=lambda: {"gustaw_claude_server": "running"})
+    working_dirs: dict[str, str] = field(default_factory=lambda: {"gustaw_claude_server": "/work"})
     actions: list[tuple[str, str]] = field(default_factory=list)
     # Called after each start, stop and restart with (container, action).
     on_action: Callable[[str, str], None] | None = None

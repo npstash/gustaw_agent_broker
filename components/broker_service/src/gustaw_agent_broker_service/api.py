@@ -15,10 +15,10 @@ from collections.abc import Awaitable, Callable
 from aiohttp import web
 from aiohttp.typedefs import Handler
 
-from agent_broker_client import messages
-from agent_broker_client.jsontypes import JsonObject, JsonValue
-from agent_broker_client.messages import MessageError
-from agent_broker_client.models import AgentState, ContainerState
+from gustaw_agent_broker_client import messages
+from gustaw_agent_broker_client.jsontypes import JsonObject, JsonValue
+from gustaw_agent_broker_client.messages import MessageError
+from gustaw_agent_broker_client.models import AgentState, ContainerState
 
 from . import logs
 from .docker import ContainerEngine

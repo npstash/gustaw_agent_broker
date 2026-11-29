@@ -25,8 +25,8 @@ from datetime import UTC, datetime
 from urllib.parse import quote
 
 import aiohttp
-from agent_broker_client import messages
-from agent_broker_client.jsontypes import JsonObject, JsonValue
+from gustaw_agent_broker_client import messages
+from gustaw_agent_broker_client.jsontypes import JsonObject, JsonValue
 from yarl import URL
 
 from . import logs

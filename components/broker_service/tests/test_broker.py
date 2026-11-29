@@ -21,12 +21,12 @@ from fake_docker import FakeDocker
 from rig import (CONTAINER, BrokerEvents, Rig, fake_secrets, make_tls, next_item, pending_tasks, run,
                  settings_for, until)
 
-import agent_broker_client as abc_
-from agent_broker_client.jsontypes import JsonObject
-from agent_broker_service.app import Broker
-from agent_broker_service.provider import Event, UpstreamStream
-from agent_broker_service.streams import ClientStream
-from agent_broker_service.tls import server_context
+import gustaw_agent_broker_client as abc_
+from gustaw_agent_broker_client.jsontypes import JsonObject
+from gustaw_agent_broker_service.app import Broker
+from gustaw_agent_broker_service.provider import Event, UpstreamStream
+from gustaw_agent_broker_service.streams import ClientStream
+from gustaw_agent_broker_service.tls import server_context
 
 
 @pytest.fixture

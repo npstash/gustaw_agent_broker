@@ -30,7 +30,7 @@ case "${1:-}" in
         ;;
     cert)
         shift
-        exec "$venv/bin/python" -m agent_broker_client.certtool "$@"
+        exec "$venv/bin/python" -m gustaw_agent_broker_client.certtool "$@"
         ;;
     *)
         echo "usage: run.sh test | cert [--config FILE] [--vault-home DIR] [--entry NAME] [--cert FILE] [--days N]" >&2

@@ -9,8 +9,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
-from agent_broker_client import certtool, vault
-from agent_broker_client import config as cfg
+from gustaw_agent_broker_client import certtool, vault
+from gustaw_agent_broker_client import config as cfg
 
 NAMES = ["broker", "localhost", "127.0.0.1", "192.0.2.10", "broker.example.net"]
 CONFIG_TEXT = """\

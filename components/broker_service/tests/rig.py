@@ -18,16 +18,16 @@ from fake_agent import FakeAgent
 from fake_docker import FakeDocker
 from yarl import URL
 
-import agent_broker_client as abc_
-from agent_broker_client import certtool
-from agent_broker_client.vault import FakeSecrets
-from agent_broker_service.app import Broker
-from agent_broker_service.settings import AgentSettings, Settings
-from agent_broker_service.tls import server_context
+import gustaw_agent_broker_client as abc_
+from gustaw_agent_broker_client import certtool
+from gustaw_agent_broker_client.vault import FakeSecrets
+from gustaw_agent_broker_service.app import Broker
+from gustaw_agent_broker_service.settings import AgentSettings, Settings
+from gustaw_agent_broker_service.tls import server_context
 
 USERNAME = "broker-user"
 PASSWORD = "broker-test-password"
-CONTAINER = "claude_code_server"
+CONTAINER = "gustaw_claude_server"
 NO_TIMEOUT = 30.0    # the heartbeat timeout of the clients: a slow machine causes no reconnect
 RECONNECT = 0.1
 TEST_TIMEOUT = 20.0

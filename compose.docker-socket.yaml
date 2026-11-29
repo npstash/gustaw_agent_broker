@@ -7,7 +7,7 @@ services:
       - "${DOCKER_GID:?run prepare.sh}"
     volumes:
       - type: bind
-        source: ${AGENT_BROKER_DOCKER_SOCKET:?run prepare.sh}
+        source: ${GUSTAW_AGENT_BROKER_DOCKER_SOCKET:?run prepare.sh}
         target: /var/run/docker.sock
         bind:
           create_host_path: false

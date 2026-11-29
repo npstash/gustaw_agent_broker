@@ -16,8 +16,8 @@ The project follows the [SDD workflow](https://github.com/npstash/maya-agent-kit
 
 | Component | Contents |
 | --- | --- |
-| [components/broker_service](components/broker_service/README.md) | The broker service. Package `agent_broker_service`. |
-| [components/client](components/client/README.md) | The client library, `messages.schema.json`, the certificate and `certtool`. Package `agent_broker_client`. |
+| [components/broker_service](components/broker_service/README.md) | The broker service. Package `gustaw_agent_broker_service`. |
+| [components/client](components/client/README.md) | The client library, `messages.schema.json`, the certificate and `certtool`. Package `gustaw_agent_broker_client`. |
 
 A client project installs only `components/client` with pip.
 
@@ -33,7 +33,7 @@ The broker runs as one Docker container on the host. For the design, see [sdd/DE
 Layout of the clones on the host. Put the dependencies next to the project, or inside it. The paths are in [dependencies.txt](dependencies.txt).
 
 ```
-<folder>/agent_broker/            this project (its own clone)
+<folder>/gustaw_agent_broker/            this project (its own clone)
 <folder>/maya-agent-kit/          or <folder>/maya
 <folder>/<vault>/                 the vault of the broker; its name is in dependencies.txt
 ```
@@ -49,7 +49,7 @@ First start:
 4. Run `./update.sh`. For a vault, run `./update.sh --override FILE` with a `compose.override.yaml` that mounts `/run/gustaw` (vaultkeeper and hostops), or the vault and the vault tool.
 
 Update: run `./update.sh`. The script pulls the current branch of the clone. It does not switch the branch. It stops on a detached HEAD and on local changes.
-It builds the image `agent_broker:<commit>` from the committed code, runs `prepare.sh` and runs `docker compose up -d` in `${HOME}/containers/agent_broker/`.
+It builds the image `gustaw_agent_broker:<commit>` from the committed code, runs `prepare.sh` and runs `docker compose up -d` in `${HOME}/containers/gustaw_agent_broker/`.
 `--dry-run` prints the steps and changes nothing. `--no-up` stops before `docker compose up -d`.
 
 `prepare.sh` makes the configuration folder, copies `compose.yaml` into the deploy folder and writes `.env` beside it.
@@ -61,17 +61,17 @@ Run it as the user that deploys, not as root.
 - Container control: with `hostops-grants.override.yaml` beside the override file, the host operation service hostops controls the agent containers. The container gets no Docker socket. Set `docker.hostops` in `local.yaml`, and mount `/run/gustaw` read-only with the override file. Only this override file selects hostops. Without it, `prepare.sh` adds `compose.docker-socket.yaml`: the Docker socket and its group.
 - The container has a read-only rootfs and `no-new-privileges`. `HOME` and `/tmp` are tmpfs.
 
-Local configuration: write `local.yaml` into `${XDG_CONFIG_HOME:-$HOME/.config}/gustaw/agent_broker/`. Restart the container to apply it.
-`config.env` in the same folder gives the operator values of `prepare.sh` (`AGENT_BROKER_DOCKER_SOCKET`, without hostops).
+Local configuration: write `local.yaml` into `${XDG_CONFIG_HOME:-$HOME/.config}/gustaw_agent_broker/`. Restart the container to apply it.
+`config.env` in the same folder gives the operator values of `prepare.sh` (`GUSTAW_AGENT_BROKER_DOCKER_SOCKET`, without hostops).
 
 ## Secrets
 
-Without a vault, give the secrets in `agent_broker.env` of the configuration folder, mode 600:
+Without a vault, give the secrets in `gustaw_agent_broker.env` of the configuration folder, mode 600:
 
 ```
-AGENT_BROKER_API_USERNAME=<user name>
-AGENT_BROKER_API_PASSWORD=<password>
-AGENT_BROKER_TLS_PRIVATE_KEY_FILE=/home/gustaw/agent_broker/.config/gustaw/agent_broker/<key file>
+GUSTAW_AGENT_BROKER_API_USERNAME=<user name>
+GUSTAW_AGENT_BROKER_API_PASSWORD=<password>
+GUSTAW_AGENT_BROKER_TLS_PRIVATE_KEY_FILE=/home/gustaw_agent_broker/.config/gustaw_agent_broker/<key file>
 ```
 
 An env file cannot hold a value of more than one line. Thus put the private key (PEM) into a file of the configuration folder, mode 600.

@@ -1,14 +1,14 @@
 """The skeleton of the service: the package imports and the default configuration has all keys."""
 from pathlib import Path
 
-import agent_broker_service
-from agent_broker_client import config as cfg
+import gustaw_agent_broker_service
+from gustaw_agent_broker_client import config as cfg
 
 CONFIG_FILE = Path(__file__).resolve().parent.parent / "config" / "config.yaml"
 
 
 def test_package_imports() -> None:
-    assert agent_broker_service.__doc__
+    assert gustaw_agent_broker_service.__doc__
 
 
 def test_default_configuration_follows_the_design() -> None:
@@ -24,7 +24,7 @@ def test_default_configuration_follows_the_design() -> None:
     assert conf.get_float("language.threshold") == 0.70
     assert conf.get_str("cert.file") == "server.crt"
     assert conf.get_str_map("credentials.secrets.tls_private_key") == {
-        "key": "private_key", "env": "AGENT_BROKER_TLS_PRIVATE_KEY"}
+        "key": "private_key", "env": "GUSTAW_AGENT_BROKER_TLS_PRIVATE_KEY"}
     assert conf.get_str("agents.claude.provider") == "agent_api"
     assert conf.get_str("agents.opencode.container") == "opencode"
     assert conf.get_str("credentials.vault") == ""

@@ -2,35 +2,35 @@
 
 The client library, the message schema and the certificate tool: a component of the project [Agent Broker](../../README.md). For the design, see [DESIGN.md](../../sdd/DESIGN.md), sections 5.2, 6.1.3, 6.1.4 and 8.2.
 
-A client project installs this component with pip. The package is `agent_broker_client`.
+A client project installs this component with pip. The package is `gustaw_agent_broker_client`.
 
 ## Contents
 
 | Item | Use |
 | --- | --- |
-| `src/agent_broker_client/messages.schema.json` | The contract of all messages (JSON Schema, draft 2020-12). Package data. |
-| `src/agent_broker_client/messages.py` | Check a message or an event against the schema: `validate_event` for the broker API, `validate_agent_event` for the agent API. |
-| `src/agent_broker_client/api.py` | The interface: `BrokerClient` and `SessionClient`. |
-| `src/agent_broker_client/client.py` | The implementation: `HttpBrokerClient` and `HttpSessionClient`. |
-| `src/agent_broker_client/models.py` | The typed messages and events, and the enums of the schema. |
-| `src/agent_broker_client/errors.py` | The errors of the broker API. |
-| `src/agent_broker_client/stream.py` | The SSE stream with the heartbeat timeout and the reconnect. |
-| `src/agent_broker_client/sse.py`, `tls.py` | SSE lines; the client TLS context. |
-| `src/agent_broker_client/certtool.py` | Make a new key pair for the broker. |
-| `src/agent_broker_client/config.py` | Read the YAML configuration. Keep the comments. A local file can add a field to a value with a validator, e.g. the vault entry of a secret reference. |
-| `src/agent_broker_client/secrets_proxy.py` | Get secrets from vaultkeeper, from the vault or from environment variables. A copy of the reference code of maya-agent-kit. Do not change it. |
-| `src/agent_broker_client/vault.py` | Find the vault tool for certtool (`maya/tools/auth`). `FakeSecrets` for tests. |
-| `src/agent_broker_client/dependencies.py` | Find `maya-agent-kit` and the vault. A copy of the reference code. Do not change it. |
-| `src/agent_broker_client/jsontypes.py` | The types of a JSON value. |
+| `src/gustaw_agent_broker_client/messages.schema.json` | The contract of all messages (JSON Schema, draft 2020-12). Package data. |
+| `src/gustaw_agent_broker_client/messages.py` | Check a message or an event against the schema: `validate_event` for the broker API, `validate_agent_event` for the agent API. |
+| `src/gustaw_agent_broker_client/api.py` | The interface: `BrokerClient` and `SessionClient`. |
+| `src/gustaw_agent_broker_client/client.py` | The implementation: `HttpBrokerClient` and `HttpSessionClient`. |
+| `src/gustaw_agent_broker_client/models.py` | The typed messages and events, and the enums of the schema. |
+| `src/gustaw_agent_broker_client/errors.py` | The errors of the broker API. |
+| `src/gustaw_agent_broker_client/stream.py` | The SSE stream with the heartbeat timeout and the reconnect. |
+| `src/gustaw_agent_broker_client/sse.py`, `tls.py` | SSE lines; the client TLS context. |
+| `src/gustaw_agent_broker_client/certtool.py` | Make a new key pair for the broker. |
+| `src/gustaw_agent_broker_client/config.py` | Read the YAML configuration. Keep the comments. A local file can add a field to a value with a validator, e.g. the vault entry of a secret reference. |
+| `src/gustaw_agent_broker_client/secrets_proxy.py` | Get secrets from vaultkeeper, from the vault or from environment variables. A copy of the reference code of maya-agent-kit. Do not change it. |
+| `src/gustaw_agent_broker_client/vault.py` | Find the vault tool for certtool (`maya/tools/auth`). `FakeSecrets` for tests. |
+| `src/gustaw_agent_broker_client/dependencies.py` | Find `maya-agent-kit` and the vault. A copy of the reference code. Do not change it. |
+| `src/gustaw_agent_broker_client/jsontypes.py` | The types of a JSON value. |
 | `config/config.yaml` | The default configuration of certtool: the certificate file, CERT_NAMES, CERT_VALIDITY, the vault and the key of the private key. The project names no vault entry. |
 
 ## Use the client library
 
-Import all names from `agent_broker_client`. Get the login from the vault of your project. The library reads no vault.
+Import all names from `gustaw_agent_broker_client`. Get the login from the vault of your project. The library reads no vault.
 
 ```python
 import uuid
-from agent_broker_client import HttpBrokerClient, ReplyEvent, StateEvent, InvalidEvent, SessionGoneError
+from gustaw_agent_broker_client import HttpBrokerClient, ReplyEvent, StateEvent, InvalidEvent, SessionGoneError
 
 async def main(username: str, password: str) -> None:
     async with HttpBrokerClient("https://broker.example:38443", username, password, "voice",

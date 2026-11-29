@@ -8,9 +8,9 @@ from pathlib import Path
 COMMIT_SUBJECT_MAX = 80
 # A Docker image has no git data. The build gives the commit in these environment variables.
 # The names of the version fields.
-ENV_COMMIT = "AGENT_BROKER_COMMIT"
-ENV_DATE = "AGENT_BROKER_COMMIT_DATE"
-ENV_SUBJECT = "AGENT_BROKER_COMMIT_SUBJECT"
+ENV_COMMIT = "GUSTAW_AGENT_BROKER_COMMIT"
+ENV_DATE = "GUSTAW_AGENT_BROKER_COMMIT_DATE"
+ENV_SUBJECT = "GUSTAW_AGENT_BROKER_COMMIT_SUBJECT"
 
 
 def _git(folder: Path, *args: str) -> str | None:

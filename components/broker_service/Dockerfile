@@ -1,6 +1,6 @@
 # Image of the broker service.
 # The build context is .local_assets/build/ of the project: update.sh fills it with git archive of this project
-# into opt/gustaw/agent_broker/. The image holds no secret, no vault and no part of maya-agent-kit.
+# into opt/gustaw_agent_broker/. The image holds no secret, no vault and no part of maya-agent-kit.
 # A host mounts the socket folder /run/gustaw of vaultkeeper and hostops, or the vault and the vault tool beside
 # the code (compose.override.yaml of the host).
 # The digest pins the base image, and APT_SNAPSHOT pins the apt packages to a snapshot of the Ubuntu archive.
@@ -13,9 +13,9 @@ LABEL gustaw.base.image=${BASE_IMAGE}
 
 ARG APT_SNAPSHOT=20261128T000000Z
 
-ARG AGENT_BROKER_COMMIT=unknown
-ARG AGENT_BROKER_COMMIT_DATE=
-ARG AGENT_BROKER_COMMIT_SUBJECT=
+ARG GUSTAW_AGENT_BROKER_COMMIT=unknown
+ARG GUSTAW_AGENT_BROKER_COMMIT_DATE=
+ARG GUSTAW_AGENT_BROKER_COMMIT_SUBJECT=
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -36,7 +36,7 @@ RUN apt-get update -q \
     && python3 -m venv /opt/venv
 
 COPY opt /opt
-WORKDIR /opt/gustaw/agent_broker/components/broker_service
+WORKDIR /opt/gustaw_agent_broker/components/broker_service
 # requirements.txt has the editable installs of the component client and of this component.
 # The service finds config/ from its source folder, so it must stay an editable install.
 # The vault tool (maya/tools/auth), if a host mounts it, needs cryptography and keyring: the component client installs them.
@@ -46,7 +46,7 @@ RUN pip install -r requirements.txt \
 
 # compose.yaml sets the user of the container and its HOME, a tmpfs.
 
-ENV AGENT_BROKER_COMMIT=${AGENT_BROKER_COMMIT}
-ENV AGENT_BROKER_COMMIT_DATE="${AGENT_BROKER_COMMIT_DATE}" \
-    AGENT_BROKER_COMMIT_SUBJECT="${AGENT_BROKER_COMMIT_SUBJECT}"
-ENTRYPOINT ["python", "-m", "agent_broker_service"]
+ENV GUSTAW_AGENT_BROKER_COMMIT=${GUSTAW_AGENT_BROKER_COMMIT}
+ENV GUSTAW_AGENT_BROKER_COMMIT_DATE="${GUSTAW_AGENT_BROKER_COMMIT_DATE}" \
+    GUSTAW_AGENT_BROKER_COMMIT_SUBJECT="${GUSTAW_AGENT_BROKER_COMMIT_SUBJECT}"
+ENTRYPOINT ["python", "-m", "gustaw_agent_broker_service"]

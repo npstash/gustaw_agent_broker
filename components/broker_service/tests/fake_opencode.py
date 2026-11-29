@@ -16,7 +16,7 @@ from collections.abc import Awaitable, Callable
 
 from aiohttp import web
 
-from agent_broker_client.jsontypes import JsonObject, JsonValue
+from gustaw_agent_broker_client.jsontypes import JsonObject, JsonValue
 
 PASSWORD = "secret"
 MODELS: list[JsonValue] = [{"id": "@cf/openai/gpt-oss-20b", "providerID": "cloudflare", "name": "GPT OSS 20B"},

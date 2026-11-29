@@ -4,8 +4,8 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 
-from agent_broker_client.config import ConfigError
-from agent_broker_client.models import Provider
+from gustaw_agent_broker_client.config import ConfigError
+from gustaw_agent_broker_client.models import Provider
 
 from . import logs
 from .agent_api import AgentApiProvider

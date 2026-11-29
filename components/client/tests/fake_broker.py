@@ -17,8 +17,8 @@ from pathlib import Path
 from aiohttp import web
 from aiohttp.typedefs import Handler
 
-from agent_broker_client import certtool, messages, sse
-from agent_broker_client.jsontypes import JsonObject, JsonValue
+from gustaw_agent_broker_client import certtool, messages, sse
+from gustaw_agent_broker_client.jsontypes import JsonObject, JsonValue
 
 USERNAME = "broker-user"
 PASSWORD = "broker-test-password"

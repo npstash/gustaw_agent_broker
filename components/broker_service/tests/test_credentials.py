@@ -12,10 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from agent_broker_client import config as cfg
-from agent_broker_client import dependencies, secrets_proxy
-from agent_broker_client.jsontypes import JsonObject
-from agent_broker_service import app, settings
+from gustaw_agent_broker_client import config as cfg
+from gustaw_agent_broker_client import dependencies, secrets_proxy
+from gustaw_agent_broker_client.jsontypes import JsonObject
+from gustaw_agent_broker_service import app, settings
 
 SOCKET_NAME = "vaultkeeper.sock"
 VAULT = "vault-example"
@@ -96,7 +96,7 @@ def test_local_file_gives_the_vault_entries_and_the_sockets(tmp_path: Path) -> N
     conf = settings.load(local_path=write_local(tmp_path, LOCAL))
     assert conf.unknown_keys == []
     assert conf.get_str_map("credentials.secrets.api_password") == {
-        "key": "password", "env": "AGENT_BROKER_API_PASSWORD", "entry": "Example API 01"}
+        "key": "password", "env": "GUSTAW_AGENT_BROKER_API_PASSWORD", "entry": "Example API 01"}
     assert settings.from_config(conf).hostops_socket == "/run/example/hostops.sock"
 
 
@@ -148,9 +148,9 @@ def test_vault_without_the_entry_of_a_secret_fails(tmp_path: Path, vaultkeeper: 
 
 
 def test_without_a_vault_the_secrets_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("AGENT_BROKER_TLS_PRIVATE_KEY", "key-from-env")
-    monkeypatch.setenv("AGENT_BROKER_API_USERNAME", "user-from-env")
-    monkeypatch.setenv("AGENT_BROKER_API_PASSWORD", "password-from-env")
+    monkeypatch.setenv("GUSTAW_AGENT_BROKER_TLS_PRIVATE_KEY", "key-from-env")
+    monkeypatch.setenv("GUSTAW_AGENT_BROKER_API_USERNAME", "user-from-env")
+    monkeypatch.setenv("GUSTAW_AGENT_BROKER_API_PASSWORD", "password-from-env")
     conf = settings.load(local_path=None)
     secrets = app.open_broker_secrets(conf, settings.from_config(conf))
     assert secrets.get_secret("api_username") == "user-from-env"

@@ -16,7 +16,7 @@ import pytest
 from ruamel.yaml import YAML
 
 PROJECT = Path(__file__).resolve().parents[3]
-LOOKUP = Path("components/client/src/agent_broker_client/dependencies.py")
+LOOKUP = Path("components/client/src/gustaw_agent_broker_client/dependencies.py")
 SCRIPTS = ("update.sh", "prepare.sh", "compose.yaml", "compose.docker-socket.yaml")
 DEPENDENCIES = """[maya-agent-kit]
 ../maya
@@ -27,8 +27,13 @@ DEPENDENCIES = """[maya-agent-kit]
 ./vault-agent_broker
 """
 # A fake docker. It records its arguments in the file named by FAKE_DOCKER_LOG.
+# "docker image ls" prints the tags of FAKE_DOCKER_TAGS, one in each line. "docker image rm" of a tag in
+# FAKE_DOCKER_USED fails, as for an image that a container uses.
 FAKE_DOCKER = """#!/usr/bin/env bash
 printf 'docker %s\\n' "$*" >> "$FAKE_DOCKER_LOG"
+if [[ "$1 $2" == "image ls" ]]; then printf '%s' "${FAKE_DOCKER_TAGS:-}"; fi
+if [[ "$1 $2" == "image rm" && " ${FAKE_DOCKER_USED:-} " == *" ${3#*:} "* ]]; then exit 1; fi
+exit 0
 """
 # A fake id: prepare.sh stops if the user is not in the group docker. The other calls go to the real id.
 FAKE_ID = """#!/usr/bin/env bash
@@ -62,19 +67,20 @@ class Layout:
 
     @property
     def config_dir(self) -> Path:
-        return self.home / ".config" / "gustaw" / "agent_broker"
+        return self.home / ".config" / "gustaw_agent_broker"
 
     @property
     def deploy_dir(self) -> Path:
-        return self.home / "containers" / "agent_broker"
+        return self.home / "containers" / "gustaw_agent_broker"
 
-    def run(self, *args: str, socket_from_env: bool = True) -> subprocess.CompletedProcess[str]:
+    def run(self, *args: str, socket_from_env: bool = True, tags: str = "",
+            used: str = "") -> subprocess.CompletedProcess[str]:
         env = {**os.environ, "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}", "FAKE_DOCKER_LOG": str(self.docker_log),
-               "HOME": str(self.home)}
-        for name in ("AGENT_BROKER_DOCKER_SOCKET", "XDG_CONFIG_HOME"):
+               "HOME": str(self.home), "FAKE_DOCKER_TAGS": tags, "FAKE_DOCKER_USED": used}
+        for name in ("GUSTAW_AGENT_BROKER_DOCKER_SOCKET", "XDG_CONFIG_HOME"):
             env.pop(name, None)
         if socket_from_env:
-            env["AGENT_BROKER_DOCKER_SOCKET"] = str(self.socket)
+            env["GUSTAW_AGENT_BROKER_DOCKER_SOCKET"] = str(self.socket)
         return subprocess.run(["bash", str(self.project / "update.sh"), *args], capture_output=True, text=True, env=env)
 
     def docker_calls(self) -> list[str]:
@@ -138,7 +144,7 @@ def test_dry_run_gives_the_steps_in_order_and_runs_nothing(layout: Layout) -> No
     result = layout.run("--dry-run")
     assert result.returncode == 0, result.stderr
     names = steps(result.stdout)
-    assert [n.split()[0] for n in names] == ["check", "pull", "build", "remove", "prepare", "run", "done"]
+    assert [n.split()[0] for n in names] == ["check", "pull", "build", "prepare", "run", "done"]
     lines = result.stdout.splitlines()
     pull = lines.index("update: would run: git -C " + str(layout.project) + " pull --ff-only")
     build = next(i for i, line in enumerate(lines) if "docker build" in line)
@@ -147,6 +153,24 @@ def test_dry_run_gives_the_steps_in_order_and_runs_nothing(layout: Layout) -> No
     assert layout.docker_calls() == []            # a dry run calls no docker
     assert not (layout.project / ".local_assets").exists()   # and writes nothing
     assert not layout.deploy_dir.exists() and not layout.config_dir.exists()
+
+
+def test_dry_run_with_purge_prints_the_removal_of_the_old_images(layout: Layout) -> None:
+    result = layout.run("--dry-run", "--purge")
+    assert result.returncode == 0, result.stderr
+    assert [n.split()[0] for n in steps(result.stdout)] == ["check", "pull", "build", "remove", "prepare", "run", "done"]
+    assert "update: would run: docker image rm of each gustaw_agent_broker:<commit> except latest and " in result.stdout
+    assert layout.docker_calls() == []
+
+
+def test_purge_removes_each_earlier_commit_image(layout: Layout) -> None:
+    commit = git(layout.project, "rev-parse", "--short=12", "HEAD")
+    result = layout.run("--no-up", "--purge", tags=f"latest\n{commit}\nold1\n<none>\nold2\nold3\n", used="old2")
+    assert result.returncode == 0, result.stderr
+    calls = layout.docker_calls()
+    assert calls[1] == "docker image ls gustaw_agent_broker --format {{.Tag}}"
+    assert calls[2:] == [f"docker image rm gustaw_agent_broker:{name}" for name in ("old1", "old2", "old3")]
+    assert "update: warning: a container uses gustaw_agent_broker:old2: it stays" in result.stderr
 
 
 def test_no_up_does_all_steps_except_the_start(layout: Layout) -> None:
@@ -219,18 +243,18 @@ def test_missing_override_file_stops(layout: Layout) -> None:
 
 def test_socket_comes_from_config_env_without_the_variable(layout: Layout) -> None:
     layout.config_dir.mkdir(parents=True)
-    (layout.config_dir / "config.env").write_text(f"AGENT_BROKER_DOCKER_SOCKET={layout.socket}\n")
+    (layout.config_dir / "config.env").write_text(f"GUSTAW_AGENT_BROKER_DOCKER_SOCKET={layout.socket}\n")
     result = layout.run("--dry-run", socket_from_env=False)
     assert result.returncode == 0, result.stderr
-    assert f"  AGENT_BROKER_DOCKER_SOCKET={layout.socket}" in result.stdout
+    assert f"  GUSTAW_AGENT_BROKER_DOCKER_SOCKET={layout.socket}" in result.stdout
 
 
 def test_variable_replaces_the_socket_of_config_env(layout: Layout) -> None:
     layout.config_dir.mkdir(parents=True)
-    (layout.config_dir / "config.env").write_text("AGENT_BROKER_DOCKER_SOCKET=/no/such/socket\n")
+    (layout.config_dir / "config.env").write_text("GUSTAW_AGENT_BROKER_DOCKER_SOCKET=/no/such/socket\n")
     result = layout.run("--dry-run")
     assert result.returncode == 0, result.stderr
-    assert f"  AGENT_BROKER_DOCKER_SOCKET={layout.socket}" in result.stdout
+    assert f"  GUSTAW_AGENT_BROKER_DOCKER_SOCKET={layout.socket}" in result.stdout
 
 
 def test_missing_docker_socket_stops(layout: Layout) -> None:
@@ -258,23 +282,22 @@ def test_real_run_pulls_builds_from_the_commit_and_starts(layout: Layout) -> Non
     result = layout.run("--override", str(override))
     assert result.returncode == 0, result.stderr
     context = layout.project / ".local_assets" / "build"
-    project_files = context / "opt" / "gustaw" / "agent_broker"
+    project_files = context / "opt" / "gustaw_agent_broker"
     assert (project_files / "new.txt").read_text() == "from origin"
     assert not (project_files / "untracked.txt").exists()
-    assert not (context / "opt" / "gustaw" / "maya").exists()       # the image holds no part of maya-agent-kit
+    assert not (context / "opt" / "maya").exists()       # the image holds no part of maya-agent-kit
     commit = git(layout.project, "rev-parse", "--short=12", "HEAD")
     calls = layout.docker_calls()
-    assert len(calls) == 3
-    assert calls[0].startswith(f"docker build -t agent_broker:{commit} -t agent_broker:latest")
-    assert calls[1] == "docker image ls agent_broker --format {{.CreatedAt}}|{{.Tag}}"
-    assert calls[2] == f"docker compose --project-directory {layout.deploy_dir} up -d"
+    assert len(calls) == 2                       # without --purge, no image is removed
+    assert calls[0].startswith(f"docker build -t gustaw_agent_broker:{commit} -t gustaw_agent_broker:latest")
+    assert calls[1] == f"docker compose --project-directory {layout.deploy_dir} up -d"
     assert layout.config_dir.is_dir()
     assert (layout.deploy_dir / "compose.yaml").read_text() == (PROJECT / "compose.yaml").read_text()
     assert (layout.deploy_dir / "compose.override.yaml").read_text() == "services: {}\n"
     env_lines = layout.env_lines()
     assert f"HOST_UID={os.getuid()}" in env_lines and f"HOST_GID={os.getgid()}" in env_lines
     assert f"DOCKER_GID={layout.socket.stat().st_gid}" in env_lines
-    assert f"AGENT_BROKER_DOCKER_SOCKET={layout.socket}" in env_lines
+    assert f"GUSTAW_AGENT_BROKER_DOCKER_SOCKET={layout.socket}" in env_lines
     assert f"VAULT_DIR={(layout.base / 'vault-agent_broker').resolve()}" in env_lines
     assert (layout.deploy_dir / "compose.docker-socket.yaml").is_file()
     deploy = layout.deploy_dir
@@ -287,7 +310,7 @@ def test_real_run_without_override_removes_an_old_override(layout: Layout) -> No
     result = layout.run("--no-up")
     assert result.returncode == 0, result.stderr
     assert not (layout.deploy_dir / "compose.override.yaml").exists()
-    assert [c.split()[1] for c in layout.docker_calls()] == ["build", "image"]
+    assert [c.split()[1] for c in layout.docker_calls()] == ["build"]
     assert not any(line.startswith("VAULT_DIR=") for line in layout.env_lines())
 
 
@@ -344,7 +367,7 @@ def test_hostops_grants_give_no_docker_socket(layout: Layout) -> None:
     assert result.returncode == 0, result.stderr
     assert "container control: hostops" in result.stdout
     env_lines = layout.env_lines()
-    assert not any(line.split("=")[0] in ("DOCKER_GID", "AGENT_BROKER_DOCKER_SOCKET", "COMPOSE_FILE") for line in env_lines)
+    assert not any(line.split("=")[0] in ("DOCKER_GID", "GUSTAW_AGENT_BROKER_DOCKER_SOCKET", "COMPOSE_FILE") for line in env_lines)
     assert not (layout.deploy_dir / "compose.docker-socket.yaml").exists()
     hostops = layout.deploy_dir / "hostops-grants.override.yaml"
     assert hostops.read_text() == ("list-containers: {}\nwatch-containers:\n  - {container: opencode}\n"

@@ -16,8 +16,8 @@ from urllib.parse import quote
 
 import aiohttp
 
-from agent_broker_client.jsontypes import JsonObject, JsonValue
-from agent_broker_client.models import ContainerState
+from gustaw_agent_broker_client.jsontypes import JsonObject, JsonValue
+from gustaw_agent_broker_client.models import ContainerState
 
 from . import logs
 from .errors import ContainerMissingError, DockerUnavailableError
