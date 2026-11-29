@@ -27,7 +27,7 @@ def run(test: Test) -> None:
         fake = FakeOpencode()
         await fake.start()
         provider = OpencodeProvider("opencode", fake.url, PASSWORD, 5.0, ROOT, lambda text: "en" if text else None,
-                                    folder_wait=0.5, folder_poll=0.01)
+                                    folder_wait=0.5, folder_poll=0.01, model_wait=0.3, model_poll=0.01)
         try:
             await test(fake, provider)
         finally:
@@ -384,5 +384,14 @@ def test_a_retry_event_without_a_time_is_not_passed() -> None:
         events = await finish(fake, provider, sid, [("session.retry.scheduled", {"attempt": 2}),
                                                     ("session.execution.failed", {"error": {"message": "x"}})], 3)
         assert [e[0] for e in events] == ["state", "notice", "state"]
+
+    run(test)
+
+
+def test_a_model_that_opencode_lists_late_is_accepted() -> None:
+    async def test(fake: FakeOpencode, provider: OpencodeProvider) -> None:
+        fake.partial_model_lists = 3          # the first lists after a start have no cloudflare models
+        await provider.create_session(request("cloudflare/@cf/openai/gpt-oss-20b"))
+        assert len(fake.sessions) == 1 and fake.partial_model_lists == 0
 
     run(test)

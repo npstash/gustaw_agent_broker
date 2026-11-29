@@ -36,6 +36,8 @@ class FakeOpencode:
         self.shell_commands: list[JsonObject] = []
         self.fs_status: int | None = None
         self.mkdir_works = True
+        # GET /api/model leaves out the cloudflare models for this count of requests, as after a start of OpenCode.
+        self.partial_model_lists = 0
         self.port = 0
         self._runner: web.AppRunner | None = None
 
@@ -84,6 +86,10 @@ class FakeOpencode:
             queue.put_nowait(item)
 
     async def _models(self, request: web.Request) -> web.Response:
+        if self.partial_model_lists > 0:
+            self.partial_model_lists -= 1
+            partial = [m for m in MODELS if isinstance(m, dict) and m.get("providerID") != "cloudflare"]
+            return web.json_response({"location": {"directory": "/w"}, "data": partial})
         return web.json_response({"location": {"directory": "/w"}, "data": MODELS})
 
     async def _default(self, request: web.Request) -> web.Response:

@@ -284,7 +284,7 @@ The provider `opencode` implements the operations of section 6.1.1 with the HTTP
 
 | Broker operation | OpenCode |
 | --- | --- |
-| List the models | `GET /api/model`: each model as `providerID/id`, e.g. `cloudflare/@cf/openai/gpt-oss-20b`, with its name. DEFAULT_MODEL: `GET /api/model/default`. |
+| List the models | `GET /api/model`: each model as `providerID/id`, e.g. `cloudflare/@cf/openai/gpt-oss-20b`, with its name. DEFAULT_MODEL: `GET /api/model/default`. OpenCode loads its providers in the background, so the list can be partial after a start. A requested model that is not in the list gets a new `GET /api/model` each 2 s for up to 30 s, then `400` `invalid_setting`. |
 | List the efforts | No call. The list is `["auto"]`, and DEFAULT_EFFORT is `auto`. Another effort gives `400` `invalid_setting`. |
 | Create a session | `POST /api/session` with `location.directory` (OPENCODE_WORKSPACE_ROOT (`/home/opencode/workspace`) and the workspace), `model` (`{id, providerID}`), `permissions` (the rules of the tool policy, "Tools") and `metadata` (`client`, `workspace`, `tools`). The session uses the default agent of OpenCode. A model that is not in the list gives `400` `invalid_setting`. |
 | Change the settings | `POST /api/session/{id}/model` with the new model. `409` `busy` in the state `working`. |

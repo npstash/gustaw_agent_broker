@@ -44,6 +44,10 @@ type Detect = Callable[[str], str | None]
 # The wait for the shell command that makes a workspace folder, and the interval of its checks.
 FOLDER_WAIT_S = 5.0
 FOLDER_POLL_S = 0.1
+# OpenCode loads its providers in the background: after a start, GET /api/model can give only a part of the models.
+# The wait for a requested model that is not in the list, and the interval of the checks.
+MODEL_WAIT_S = 30.0
+MODEL_POLL_S = 2.0
 # The states of a shell command of POST /api/shell that end it. Assumption: OpenCode 2.2.7 gives one of them in
 # "status" or "state" of GET /api/shell/{id}. The provider also checks the folder itself, so an unknown state
 # only makes the wait longer.
@@ -188,7 +192,8 @@ def _state(info: JsonObject) -> str:
 class OpencodeProvider(AgentProvider):
     def __init__(self, agent: str, url: str, password: str, request_timeout: float, workspace_root: str,
                  detect: Detect, reply_replay: float = 600.0, folder_wait: float = FOLDER_WAIT_S,
-                 folder_poll: float = FOLDER_POLL_S):
+                 folder_poll: float = FOLDER_POLL_S, model_wait: float = MODEL_WAIT_S,
+                 model_poll: float = MODEL_POLL_S):
         self._agent = agent
         self._url = URL(url.rstrip("/"))
         self._auth = "Basic " + base64.b64encode(f"opencode:{password}".encode()).decode()
@@ -197,6 +202,8 @@ class OpencodeProvider(AgentProvider):
         self._detect = detect
         self._folder_wait = folder_wait
         self._folder_poll = folder_poll
+        self._model_wait = model_wait
+        self._model_poll = model_poll
         self._reply_replay = reply_replay
         self._session: aiohttp.ClientSession | None = None
         self._started = time.monotonic()
@@ -340,10 +347,19 @@ class OpencodeProvider(AgentProvider):
     async def _check(self, model: str | None, effort: str | None) -> None:
         if effort is not None and effort != EFFORT:
             raise AgentError(400, messages.error_body("invalid_setting", f"the agent opencode has only the effort {EFFORT}"))
-        if model is not None:
+        if model is not None and not await self._model_listed(model):
+            raise AgentError(400, messages.error_body("invalid_setting", f"the model {model} is not in GET /models"))
+
+    async def _model_listed(self, model: str) -> bool:
+        """True if GET /api/model lists the model. Ask again until the wait ends: the list can be partial."""
+        end = time.monotonic() + self._model_wait
+        while True:
             models, _ = await self._models()
-            if model not in [m.get("id") for m in models if isinstance(m, dict)]:
-                raise AgentError(400, messages.error_body("invalid_setting", f"the model {model} is not in GET /models"))
+            if model in [m.get("id") for m in models if isinstance(m, dict)]:
+                return True
+            if time.monotonic() >= end:
+                return False
+            await asyncio.sleep(self._model_poll)
 
     # --- sessions ------------------------------------------------------------------------
 
