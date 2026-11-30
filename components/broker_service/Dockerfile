@@ -13,9 +13,6 @@ LABEL gustaw.base.image=${BASE_IMAGE}
 
 ARG APT_SNAPSHOT=20261128T000000Z
 
-ARG GUSTAW_AGENT_BROKER_COMMIT=unknown
-ARG GUSTAW_AGENT_BROKER_COMMIT_DATE=
-ARG GUSTAW_AGENT_BROKER_COMMIT_SUBJECT=
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -26,7 +23,9 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # Python 3.14 in a venv.
 # ca-certificates from the live archive first: apt needs it for the HTTPS snapshot. A failed snapshot stops the build.
 # /usr/bin/pebble of the base image is not used: the removal removes its findings.
-RUN apt-get update -q \
+# The snapshot server can fail to deliver an index file: apt retries each download.
+RUN printf 'Acquire::Retries "10";\nAcquire::http::Timeout "120";\nAcquire::https::Timeout "120";\n' > /etc/apt/apt.conf.d/80-retries \
+    && apt-get update -q \
     && apt-get install -y -q --no-install-recommends ca-certificates \
     && apt-get update -q --snapshot "$APT_SNAPSHOT" --error-on=any \
     && apt-get upgrade -y -q \
@@ -46,6 +45,10 @@ RUN pip install -r requirements.txt \
 
 # compose.yaml sets the user of the container and its HOME, a tmpfs.
 
+# Declared here, not at the top: each RUN after an ARG depends on its value, and a new commit would rebuild each layer.
+ARG GUSTAW_AGENT_BROKER_COMMIT=unknown
+ARG GUSTAW_AGENT_BROKER_COMMIT_DATE=
+ARG GUSTAW_AGENT_BROKER_COMMIT_SUBJECT=
 ENV GUSTAW_AGENT_BROKER_COMMIT=${GUSTAW_AGENT_BROKER_COMMIT}
 ENV GUSTAW_AGENT_BROKER_COMMIT_DATE="${GUSTAW_AGENT_BROKER_COMMIT_DATE}" \
     GUSTAW_AGENT_BROKER_COMMIT_SUBJECT="${GUSTAW_AGENT_BROKER_COMMIT_SUBJECT}"
