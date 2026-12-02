@@ -61,6 +61,21 @@ def _text(value: JsonValue) -> None:
         raise cfg.ConfigError("the value must be a text that is not empty")
 
 
+def hosts(value: JsonValue) -> tuple[str, ...]:
+    """The addresses of ``server.host``: one text, or a list of one or more different texts."""
+    values = [value] if isinstance(value, str) else value
+    if not isinstance(values, list) or not values:
+        raise cfg.ConfigError("give an address, or a list of one or more addresses")
+    result = [v for v in values if isinstance(v, str) and v]
+    if len(result) != len(values) or len(set(result)) != len(result):
+        raise cfg.ConfigError("each address must be a text that is not empty, and each address only one time")
+    return tuple(result)
+
+
+def _hosts(value: JsonValue) -> None:
+    hosts(value)
+
+
 def _socket_path(value: JsonValue) -> None:
     if not isinstance(value, str) or (value and not value.startswith("/")):
         raise cfg.ConfigError("give an absolute socket path, or an empty text for none")
@@ -83,7 +98,7 @@ def _agents(value: JsonValue) -> None:
 
 
 VALIDATORS: dict[str, cfg.Validator] = {
-    "server.host": _text,
+    "server.host": _hosts,
     "server.port": cfg.number_range(0, 65535),
     "agents": _agents,
     "log.level": cfg.log_level,
@@ -115,7 +130,7 @@ class AgentSettings:
 class Settings:
     """The values that the service uses. The defaults are the defaults of the service."""
     agents: tuple[AgentSettings, ...]
-    host: str = "0.0.0.0"
+    hosts: tuple[str, ...] = ("0.0.0.0",)
     port: int = 38443
     heartbeat_interval: float = 15.0
     queue_limit: int = 100
@@ -162,7 +177,7 @@ def from_config(conf: cfg.ConfigFile) -> Settings:
                                     workspace_root=root if isinstance(root, str) else ""))
     return Settings(
         agents=tuple(agents),
-        host=conf.get_str("server.host"),
+        hosts=hosts(conf.get("server.host")),
         port=conf.get_int("server.port"),
         heartbeat_interval=conf.get_float("streams.heartbeat_interval_s"),
         queue_limit=conf.get_int("streams.queue_limit"),

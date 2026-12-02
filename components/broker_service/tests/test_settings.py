@@ -14,8 +14,8 @@ from gustaw_agent_broker_service.settings import AgentSettings, Settings
 
 def test_settings_of_the_default_configuration() -> None:
     values = settings.from_config(settings.load(local_path=None))
-    assert (values.host, values.port, values.heartbeat_interval, values.queue_limit, values.docker_socket) == (
-        "0.0.0.0", 38443, 15.0, 100, "/var/run/docker.sock")
+    assert (values.hosts, values.port, values.heartbeat_interval, values.queue_limit, values.docker_socket) == (
+        ("0.0.0.0",), 38443, 15.0, 100, "/var/run/docker.sock")
     assert values.agents == (
         AgentSettings("claude", "agent_api", "http://127.0.0.1:38444", "gustaw_claude_server", enabled=True),
         AgentSettings("opencode", "opencode", "http://127.0.0.1:4096", "opencode", enabled=False,
@@ -38,6 +38,20 @@ def test_local_file_replaces_values(tmp_path: Path) -> None:
     values = settings.from_config(settings.load(local_path=local))
     assert values.port == 40000
     assert values.agents[0].url == "http://127.0.0.1:1"
+
+
+def test_several_addresses_to_listen_on(tmp_path: Path) -> None:
+    local = tmp_path / "local.yaml"
+    local.write_text("server:\n  host: [127.0.0.1, 192.0.2.1]\n", encoding="utf-8")
+    assert settings.from_config(settings.load(local_path=local)).hosts == ("127.0.0.1", "192.0.2.1")
+
+
+@pytest.mark.parametrize("value", ["[]", '""', "5", '[127.0.0.1, ""]', "[127.0.0.1, 5]", "[127.0.0.1, 127.0.0.1]"])
+def test_wrong_addresses_are_a_start_error(tmp_path: Path, value: str) -> None:
+    local = tmp_path / "local.yaml"
+    local.write_text(f"server:\n  host: {value}\n", encoding="utf-8")
+    with pytest.raises(cfg.ConfigError):
+        settings.load(local_path=local)
 
 
 def test_unknown_provider_is_a_start_error(tmp_path: Path) -> None:

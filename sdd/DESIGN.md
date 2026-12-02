@@ -111,7 +111,7 @@ flowchart TD
 
 #### 6.1.1 Broker API
 
-HTTPS on BROKER_HOST (`0.0.0.0`), port BROKER_PORT (38443). Each request needs HTTP basic authentication with the API login (section 8.4). All clients use the same login. Section 8.2 gives the schema of each message.
+HTTPS on each address of BROKER_HOST (`0.0.0.0`), port BROKER_PORT (38443). Each request needs HTTP basic authentication with the API login (section 8.4). All clients use the same login. Section 8.2 gives the schema of each message.
 
 `{agent}` is the name of an agent from the configuration. `{id}` is a session ID that the agent made.
 
@@ -433,7 +433,8 @@ Changes against the schema of the earlier API of the Claude server:
 
 | Key | Content |
 | --- | --- |
-| `server.host`, `server.port` | BROKER_HOST, BROKER_PORT |
+| `server.host` | BROKER_HOST: one address, or a list of different addresses |
+| `server.port` | BROKER_PORT |
 | `log.level` | LOG_LEVEL |
 | `agents.<name>.enabled` | `true` or `false`. The broker serves only an enabled agent. |
 | `agents.<name>.provider` | `agent_api` or `opencode` |
@@ -538,7 +539,7 @@ The decisions are in [ADL.md](ADL.md). This project has no ADR.
 
 | Name | Default | Unit | Configuration key | Meaning |
 | --- | --- | --- | --- | --- |
-| BROKER_HOST | `0.0.0.0` | — | `server.host` | Address that the broker listens on |
+| BROKER_HOST | `0.0.0.0` | — | `server.host` | Address, or list of addresses, that the broker listens on |
 | BROKER_PORT | 38443 | — | `server.port` | Port of the broker |
 | LOG_LEVEL | `INFO` | — | `log.level` | Lowest level of the log lines of the broker: `ERROR`, `WARNING`, `INFO` or `DEBUG` |
 | HEARTBEAT_INTERVAL | 15 | s | `streams.heartbeat_interval_s` | Idle time before a heartbeat line |

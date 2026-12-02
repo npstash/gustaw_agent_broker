@@ -84,3 +84,4 @@ The commit ID of each entry of 20261114 and of 20261115-01 is the last commit of
 - 20261129-02 Nestor 3246702ee7f0 Each environment variable of the service starts with GUSTAW_AGENT_BROKER_
 - 20261129-03 Nestor 3246702ee7f0 update.sh removes no image by default; with --purge it removes each image gustaw_agent_broker:<commit> of an earlier build, keeps latest and the current commit, and keeps an image that a container uses, with a warning
 - 20261129-04 Nestor 533493ed9226 A requested model that OpenCode does not list yet gets a new check each 2 s for up to 30 s before the broker refuses it
+- 20261202-01 Nestor 7ef0a8026535 The broker can listen on several addresses: server.host is one address or a list

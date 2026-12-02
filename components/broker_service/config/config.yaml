@@ -1,7 +1,7 @@
 # Default configuration of the broker service.
 # It holds no secrets. Relative paths start at the folder of the component broker_service.
 server:
-  host: 0.0.0.0              # BROKER_HOST
+  host: 0.0.0.0              # BROKER_HOST: one address, or a list of addresses
   port: 38443                # BROKER_PORT
 
 # The two supported agents, with all their settings. A local file can change each value, also `enabled`.

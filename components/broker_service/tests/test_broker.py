@@ -4,6 +4,7 @@ by the real client library, against a fake agent and a fake Docker engine.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import logging
 import os
@@ -577,6 +578,30 @@ def test_stop_closes_each_stream_and_leaves_no_task(in_tmp: Path) -> None:
             await until(lambda: sc.connection_state is abc_.ConnectionState.RECONNECTING)
             await events.close()
     run(test, in_tmp)
+
+
+def test_broker_listens_on_each_address(in_tmp: Path) -> None:
+    async def main() -> None:
+        tls = make_tls(in_tmp / "tls")
+        agent = FakeAgent()
+        docker = FakeDocker("docker.sock")
+        await agent.start()
+        await docker.start()
+        conf = dataclasses.replace(settings_for(agent, tls), hosts=("127.0.0.1", "127.0.0.2"))
+        broker = Broker(conf, fake_secrets(tls), server_context(tls.cert, tls.key_pem, in_tmp))
+        port = await broker.start()
+        try:
+            for address in ("127.0.0.1", "127.0.0.2"):
+                _, writer = await asyncio.open_connection(address, port)
+                writer.close()
+                await writer.wait_closed()
+            with pytest.raises(OSError):
+                await asyncio.open_connection("127.0.0.3", port)
+        finally:
+            await broker.stop()
+            await agent.stop()
+            await docker.stop()
+    asyncio.run(main())
 
 
 def test_sigterm_stops_the_broker(in_tmp: Path) -> None:

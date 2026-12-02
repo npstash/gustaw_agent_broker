@@ -61,7 +61,7 @@ class Broker:
         self.port: int | None = None
 
     async def start(self, host: str | None = None, port: int | None = None) -> int:
-        """Open the providers, the upstream streams and the HTTPS port. Give the port."""
+        """Open the providers, the upstream streams and the HTTPS port on each address. Give the port."""
         for entry in self.router.entries:
             await entry.provider.open()
         app = self.api.app()
@@ -70,14 +70,15 @@ class Broker:
                                shutdown_timeout=SHUTDOWN_TIMEOUT_S, access_log=None)
         await runner.setup()
         self._runner = runner
-        host = host if host is not None else self.settings.host
-        site = web.TCPSite(runner, host, port if port is not None else self.settings.port,
-                           ssl_context=self.ssl_context)
-        await site.start()
-        address = runner.addresses[0]
-        self.port = int(address[1])
+        hosts = (host,) if host is not None else self.settings.hosts
+        listen_port = port if port is not None else self.settings.port
+        for address in hosts:
+            await web.TCPSite(runner, address, listen_port, ssl_context=self.ssl_context).start()
+            # Port 0: the first address gets a free port, and the other addresses use the same port.
+            listen_port = int(runner.addresses[0][1])
+        self.port = listen_port
         self.proxy.start()
-        log.info("Listening on %s:%s with the agents: %s", host, self.port,
+        log.info("Listening on %s, port %s, with the agents: %s", ", ".join(hosts), self.port,
                  ", ".join(e.name for e in self.router.entries) or "none")
         return self.port
 
