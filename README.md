@@ -2,7 +2,7 @@
 
 One API for several coding agents. A client selects an agent and a session in each call.
 
-Status: the broker with the agent API and the providers `agent_api` and `opencode` is implemented ([sdd/TODO.md](sdd/TODO.md)).
+Status: the broker with the agent API and the providers `agent_api` and `opencode` is implemented ([GitHub issues](https://github.com/npstash/gustaw_agent_broker/issues)).
 
 ## SDD
 
@@ -10,7 +10,7 @@ The project follows the [SDD workflow](https://github.com/npstash/maya-agent-kit
 
 - Design: [sdd/DESIGN.md](sdd/DESIGN.md)
 - Decision log: [sdd/ADL.md](sdd/ADL.md)
-- Open issues: [sdd/TODO.md](sdd/TODO.md)
+- Open issues: [GitHub issues](https://github.com/npstash/gustaw_agent_broker/issues)
 
 ## Components
 

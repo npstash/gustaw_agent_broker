@@ -2,7 +2,7 @@
 
 This project uses the service variant of the SDD process. Section 6 defines the required behaviour of the service.
 
-The work list is in [TODO.md](TODO.md).
+The work list is in the [GitHub issues](https://github.com/npstash/gustaw_agent_broker/issues) of the repository.
 
 ## 1. Overview
 
@@ -525,15 +525,15 @@ The decisions are in [ADL.md](ADL.md). This project has no ADR.
 
 ## 11. Open issues
 
-- `update.sh` pulls the project. `prepare.sh --override` only finds the vault and the vault tool. A newer project can need a newer vault tool. The owner pulls the dependencies by hand. Open: `update.sh` pulls them too, or they become submodules of the project.
-- Not verified: the answers of `POST /api/shell` and `GET /api/shell/{id}` of OpenCode 2.2.7 have the ID in `data.id` and the end in `data.status`, `data.state` or `data.exitCode`. If not, the provider waits FOLDER_WAIT (5 s) or until the folder exists.
-- Not verified on the target host: Docker Compose reads `COMPOSE_FILE` of `.env` of the deploy folder with `--project-directory`. Only a host without hostops uses it.
-- **MISSING:** the configuration values of OpenCode that `GET` and `PUT /agents/opencode/config` give.
-- Not verified: OpenCode runs a prompt with a repeated ID only one time.
-- Not verified: the working directory of the OpenCode container on the target host is its workspace folder.
+- `update.sh` pulls the project. `prepare.sh --override` only finds the vault and the vault tool. A newer project can need a newer vault tool. The owner pulls the dependencies by hand. Open: `update.sh` pulls them too, or they become submodules of the project ([#3](https://github.com/npstash/gustaw_agent_broker/issues/3)).
+- Not verified: the answers of `POST /api/shell` and `GET /api/shell/{id}` of OpenCode 2.2.7 have the ID in `data.id` and the end in `data.status`, `data.state` or `data.exitCode`. If not, the provider waits FOLDER_WAIT (5 s) or until the folder exists ([#5](https://github.com/npstash/gustaw_agent_broker/issues/5)).
+- Not verified on the target host: Docker Compose reads `COMPOSE_FILE` of `.env` of the deploy folder with `--project-directory`. Only a host without hostops uses it ([#6](https://github.com/npstash/gustaw_agent_broker/issues/6)).
+- **MISSING:** the configuration values of OpenCode that `GET` and `PUT /agents/opencode/config` give ([#4](https://github.com/npstash/gustaw_agent_broker/issues/4)).
+- Not verified: OpenCode runs a prompt with a repeated ID only one time ([#7](https://github.com/npstash/gustaw_agent_broker/issues/7)).
+- Not verified: the working directory of the OpenCode container on the target host is its workspace folder ([#8](https://github.com/npstash/gustaw_agent_broker/issues/8)).
 - The session log route of OpenCode is marked experimental.
-- Not verified: the broker with a real agent behind it. The build, the start, the login, the certificate and the event stream are verified in the target environment.
-- The clone key of the host must be a plain file that the user of the container can read, because the container has no OS keyring. Verified in the target environment with such a key. Not verified: a key that the OS keyring protects.
+- Not verified: the broker with a real agent behind it. The build, the start, the login, the certificate and the event stream are verified in the target environment ([#9](https://github.com/npstash/gustaw_agent_broker/issues/9)).
+- The clone key of the host must be a plain file that the user of the container can read, because the container has no OS keyring. Verified in the target environment with such a key. Not verified: a key that the OS keyring protects ([#10](https://github.com/npstash/gustaw_agent_broker/issues/10)).
 
 ## 12. Default values
 
