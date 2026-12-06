@@ -40,7 +40,6 @@ PAGE_LIMIT = 100
 # OpenCode asks before it reads an env file. A broker session has no person to answer: deny it.
 ENV_RULES: list[JsonValue] = [{"action": "read", "resource": "*.env", "effect": "deny"},
                               {"action": "read", "resource": "*.env.*", "effect": "deny"}]
-type Detect = Callable[[str], str | None]
 # The wait for the shell command that makes a workspace folder, and the interval of its checks.
 FOLDER_WAIT_S = 5.0
 FOLDER_POLL_S = 0.1
@@ -193,7 +192,7 @@ def _state(info: JsonObject) -> str:
 
 class OpencodeProvider(AgentProvider):
     def __init__(self, agent: str, url: str, password: str, request_timeout: float, workspace_root: str,
-                 detect: Detect, reply_replay: float = 600.0, folder_wait: float = FOLDER_WAIT_S,
+                 reply_replay: float = 600.0, folder_wait: float = FOLDER_WAIT_S,
                  folder_poll: float = FOLDER_POLL_S, model_wait: float = MODEL_WAIT_S,
                  model_list_wait: float = MODEL_LIST_WAIT_S, model_poll: float = MODEL_POLL_S):
         self._agent = agent
@@ -201,7 +200,6 @@ class OpencodeProvider(AgentProvider):
         self._auth = "Basic " + base64.b64encode(f"opencode:{password}".encode()).decode()
         self._timeout = request_timeout
         self._root = workspace_root.rstrip("/") or "/"
-        self._detect = detect
         self._folder_wait = folder_wait
         self._folder_poll = folder_poll
         self._model_wait = model_wait
@@ -506,8 +504,7 @@ class OpencodeProvider(AgentProvider):
                 text = _text_of(item)
                 command = command_id(user_id) if user_id else None
                 if command and isinstance(done, (int, float)) and time.time() - done / 1000 <= self._reply_replay:
-                    reply = {"session": session_id, "command_id": command, "message": text,
-                             "language": self._detect(text) or "en"}
+                    reply = {"session": session_id, "command_id": command, "message": text}
         return reply
 
     async def open_session_stream(self, session_id: str) -> UpstreamStream:
@@ -526,11 +523,11 @@ class OpencodeProvider(AgentProvider):
             if command is not None:
                 self._running.set(session_id, command)
         response = await self._open_events()
-        return OpencodeStream(response, session_id, first, self._detect, f"{self._agent} session {session_id}",
+        return OpencodeStream(response, session_id, first, f"{self._agent} session {session_id}",
                               self._running, self._context)
 
     async def open_agent_stream(self) -> UpstreamStream:
-        return OpencodeStream(await self._open_events(), None, [], self._detect, f"{self._agent} agent stream")
+        return OpencodeStream(await self._open_events(), None, [], f"{self._agent} agent stream")
 
     async def _open_events(self) -> aiohttp.ClientResponse:
         try:
@@ -552,12 +549,11 @@ class OpencodeStream(UpstreamStream):
     """
 
     def __init__(self, response: aiohttp.ClientResponse, session_id: str | None, first: list[Event],
-                 detect: Detect, label: str, running: RunningCommands | None = None,
+                 label: str, running: RunningCommands | None = None,
                  context: Callable[[str], Awaitable[list[JsonValue]]] | None = None):
         self._response = response
         self._session = session_id
         self._first = first
-        self._detect = detect
         self.label = label
         self._running = running if running is not None else RunningCommands()
         self._context = context
@@ -607,8 +603,7 @@ class OpencodeStream(UpstreamStream):
                 text = self._text
                 if not text and self._context is not None:
                     text = reply_text(await self._context(sid), command)     # the stream missed text.ended
-                events.append(("reply", {"session": sid, "command_id": command, "message": text,
-                                         "language": self._detect(text) or "en"}))
+                events.append(("reply", {"session": sid, "command_id": command, "message": text}))
             self._text = ""
             return [*events, ("state", {"session": sid, "state": "idle"})]
         if kind in ("session.execution.failed", "session.execution.interrupted"):

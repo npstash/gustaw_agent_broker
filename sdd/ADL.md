@@ -89,3 +89,7 @@ The commit ID of each entry of 20261114 and of 20261115-01 is the last commit of
 - 20261205-02 Nestor d6d6e2d5e954 update.sh keeps the image of the last build as gustaw_agent_broker:previous for a rollback; --purge does not remove it
 - 20261206-01 Opus-5.5 ef34d1046b9a GET /models of the provider opencode asks OpenCode again each 0.5 s for up to 10 s while its model list is empty, then gives 503 agent_unavailable
 - 20261206-02 Opus-5.5 ef34d1046b9a A requested model that OpenCode does not list yet gets a new check each 0.5 s for up to 30 s before the broker refuses it
+- 20261206-03 Nestor 91c581c24659 The broker detects the language of each reply for each agent: one mechanism; the agent API reply has no language; this replaces the detection in the agents
+- 20261206-04 Nestor 91c581c24659 A reply of fewer than LANGUAGE_MIN_WORDS words keeps the current language of the session
+- 20261206-05 Opus-5.5 91c581c24659 Each session starts with the first language of LANGUAGES; a reply below the threshold keeps the current language; the current language stays in memory
+- 20261206-06 Opus-5.5 91c581c24659 The reply to a slash command has the language en and keeps the current language; a replayed reply has the language of its first delivery

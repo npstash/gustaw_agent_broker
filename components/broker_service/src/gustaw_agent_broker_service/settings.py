@@ -108,6 +108,7 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "docker.socket": _text,
     "docker.hostops": _socket_path,
     "language.threshold": cfg.number_range(0.0, 1.0),
+    "language.min_words": cfg.number_range(1, 100),
     "cert.file": _text,
     "credentials.vault": lambda value: None,
     "credentials.vaultkeeper": _socket_path,
@@ -144,6 +145,7 @@ class Settings:
     docker_control_timeout: float = DOCKER_CONTROL_TIMEOUT_S
     languages: tuple[str, ...] = ("en", "pl")
     language_threshold: float = 0.70
+    language_min_words: int = 4
     reply_replay: float = 600.0
 
 
@@ -187,4 +189,5 @@ def from_config(conf: cfg.ConfigFile) -> Settings:
         cert_file=resolve_path(CONFIG_FOLDER, conf.get_str("cert.file")),
         languages=tuple(str(v) for v in conf.get_list("language.languages")),
         language_threshold=conf.get_float("language.threshold"),
+        language_min_words=conf.get_int("language.min_words"),
     )

@@ -84,7 +84,7 @@ VALID: dict[str, list[JsonValue]] = {
     "AgentApiStatusEvent": [{"session": "ses_1", "kind": "activity", "text": "Reading a file"},
                             {"session": "ses_1", "kind": "retry", "text": "x", "attempt": 4,
                              "retry_at": "2026-11-16T10:00:00+00:00"}],
-    "AgentApiReplyEvent": [{"session": "ses_1", "command_id": CID, "message": "Done", "language": "en"}],
+    "AgentApiReplyEvent": [{"session": "ses_1", "command_id": CID, "message": "Done"}],
     "AgentApiNoticeEvent": [
         {"session": "ses_1", "kind": "command_failed", "command_id": CID, "text": "Failed"},
         {"kind": "lifecycle", "command_id": None, "text": "Started"},
@@ -151,7 +151,8 @@ INVALID: dict[str, list[JsonValue]] = {
         {"session": "ses_1", "kind": "retry", "text": "x", "attempt": 1, "retry_at": "2026-11-16T10:00:00Z"},
         {"session": "ses_1", "kind": "retry", "text": "x", "attempt": 2, "retry_at": "2026-11-16T11:00:00+01:00"},
         {"session": "ses_1", "kind": "activity", "text": "x", "attempt": 2}],                     # only for retry
-    "AgentApiReplyEvent": [{"session": "ses_1", "command_id": CID, "message": "Done"}],
+    "AgentApiReplyEvent": [{"session": "ses_1", "command_id": CID, "message": "Done", "language": "en"},
+                           {"session": "ses_1", "command_id": CID}],
     "AgentApiNoticeEvent": [
         {"kind": "command_failed", "command_id": CID, "text": "x"}, {"kind": "lifecycle", "text": "x"}],
     "AgentApiLogEvent": [{"component": "api", "level": "LOUD", "time": "10:00:00", "message": "up"},

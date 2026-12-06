@@ -514,11 +514,38 @@
       ]
     },
     "ReplyEvent": {
-      "description": "Reply event of the broker API. The broker adds the field agent; it is required.",
-      "$ref": "#/$defs/AgentApiReplyEvent",
+      "description": "Reply event of the broker API. The broker adds the field agent and the language that it detects; both are required.",
+      "type": "object",
+      "properties": {
+        "agent": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name of the agent"
+        },
+        "session": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Session ID"
+        },
+        "command_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "message": {
+          "type": "string"
+        },
+        "language": {
+          "$ref": "#/$defs/Language"
+        }
+      },
       "required": [
-        "agent"
-      ]
+        "agent",
+        "session",
+        "command_id",
+        "message",
+        "language"
+      ],
+      "additionalProperties": false
     },
     "NoticeEvent": {
       "description": "Notice event of the broker API. The broker adds the field agent; it is required.",
@@ -621,7 +648,7 @@
       }
     },
     "AgentApiReplyEvent": {
-      "description": "Reply event of the agent API (a session stream). The field agent is optional.",
+      "description": "Reply event of the agent API (a session stream). The field agent is optional. The agent gives no language: the Agent Broker detects it.",
       "type": "object",
       "properties": {
         "agent": {
@@ -640,16 +667,12 @@
         },
         "message": {
           "type": "string"
-        },
-        "language": {
-          "$ref": "#/$defs/Language"
         }
       },
       "required": [
         "session",
         "command_id",
-        "message",
-        "language"
+        "message"
       ],
       "additionalProperties": false
     },

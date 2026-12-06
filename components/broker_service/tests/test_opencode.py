@@ -26,7 +26,7 @@ def run(test: Test) -> None:
     async def main() -> None:
         fake = FakeOpencode()
         await fake.start()
-        provider = OpencodeProvider("opencode", fake.url, PASSWORD, 5.0, ROOT, lambda text: "en" if text else None,
+        provider = OpencodeProvider("opencode", fake.url, PASSWORD, 5.0, ROOT,
                                     folder_wait=0.5, folder_poll=0.01, model_wait=0.3, model_list_wait=0.3,
                                     model_poll=0.01)
         try:
@@ -169,7 +169,7 @@ def test_the_session_stream_maps_the_events_of_opencode() -> None:
         kinds = [e[0] for e in events]
         assert kinds == ["state", "state", "status", "reply", "state", "notice", "state"]
         assert events[0][1]["state"] == "idle" and events[1][1]["state"] == "working"
-        assert events[3][1] == {"session": sid, "command_id": cid, "message": "PONG", "language": "en"}
+        assert events[3][1] == {"session": sid, "command_id": cid, "message": "PONG"}
         assert events[5][1]["kind"] == "command_failed" and events[5][1]["command_id"] == second
 
     run(test)
@@ -187,7 +187,7 @@ def test_a_new_stream_gives_the_last_reply_again() -> None:
         events: list[Event] = []
         await take(events, stream.events(), 2)
         await stream.close()
-        assert events[1] == ("reply", {"session": sid, "command_id": cid, "message": "Done", "language": "en"})
+        assert events[1] == ("reply", {"session": sid, "command_id": cid, "message": "Done"})
 
     run(test)
 
@@ -278,7 +278,7 @@ def test_a_stream_that_opens_after_the_delivery_gives_the_reply() -> None:
         events = await finish(fake, provider, sid, [("session.text.ended", {"text": "PONG"}),
                                                     ("session.execution.succeeded", {})], 3)
         assert events[0] == ("state", {"session": sid, "state": "working"})
-        assert events[1] == ("reply", {"session": sid, "command_id": cid, "message": "PONG", "language": "en"})
+        assert events[1] == ("reply", {"session": sid, "command_id": cid, "message": "PONG"})
         assert events[2] == ("state", {"session": sid, "state": "idle"})
 
     run(test)
@@ -319,7 +319,7 @@ def test_after_a_restart_the_stream_reads_the_command_from_the_context() -> None
         fake.context[sid] = [{"id": message_id(cid), "type": "user", "text": "hello"}]
         events = await finish(fake, provider, sid, [("session.text.ended", {"text": "PONG"}),
                                                     ("session.execution.succeeded", {})], 3)
-        assert events[1] == ("reply", {"session": sid, "command_id": cid, "message": "PONG", "language": "en"})
+        assert events[1] == ("reply", {"session": sid, "command_id": cid, "message": "PONG"})
 
     run(test)
 
@@ -333,7 +333,7 @@ def test_a_missed_text_comes_from_the_context() -> None:
         fake.context[sid] = [{"id": message_id(cid), "type": "user", "text": "hello"},
                              {"id": "msg_a", "type": "assistant", "content": [{"type": "text", "text": "Late"}]}]
         events = await finish(fake, provider, sid, [("session.execution.succeeded", {})], 3)
-        assert events[1] == ("reply", {"session": sid, "command_id": cid, "message": "Late", "language": "en"})
+        assert events[1] == ("reply", {"session": sid, "command_id": cid, "message": "Late"})
 
     run(test)
 

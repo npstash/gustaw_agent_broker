@@ -19,6 +19,7 @@ from gustaw_agent_broker_client.messages import MessageError
 from . import logs
 from .docker import ContainerEngine, ContainerEvent
 from .errors import AgentError, AgentUnavailableError, DockerUnavailableError
+from .language import ReplyLanguages
 from .provider import UpstreamStream
 from .router import AgentEntry, Router
 from .streams import BrokerHub, ClientStream, SessionStreams
@@ -66,8 +67,11 @@ class EventProxy:
     """The streams of the broker. ``reconnect_interval`` is the wait between two tries to open an upstream stream."""
 
     def __init__(self, router: Router, docker: ContainerEngine, *, heartbeat: float, queue_limit: int,
-                 reconnect_interval: float, sleep: Callable[[float], Awaitable[None]] = asyncio.sleep):
+                 reconnect_interval: float, languages: ReplyLanguages | None = None,
+                 sleep: Callable[[float], Awaitable[None]] = asyncio.sleep):
         self.router = router
+        # The language of the replies: one mechanism for all agents.
+        self.languages = languages or ReplyLanguages(lambda text: None, "en", 4)
         self.docker = docker
         self.heartbeat = heartbeat
         self.queue_limit = queue_limit
@@ -219,13 +223,18 @@ class EventProxy:
             stream.abort()
         return response
 
-    def note_command(self, agent: str, session_id: str, command_id: str) -> None:
-        """Keep the ID of an accepted command, for a notice if the upstream stream ends while it runs."""
+    def note_command(self, agent: str, session_id: str, command_id: str, text: str = "") -> None:
+        """Keep the ID of an accepted command, for a notice if the upstream stream ends while it runs.
+
+        The text tells if it is a slash command: its reply has the language en.
+        """
         self.commands[(agent, session_id)] = command_id
+        self.languages.note_command(agent, session_id, command_id, text)
 
     def forget_session(self, agent: str, session_id: str) -> None:
-        """Forget the open command of a deleted session."""
+        """Forget the open command and the language of a deleted session."""
         self.commands.pop((agent, session_id), None)
+        self.languages.forget(agent, session_id)
 
     async def _pump(self, agent: str, session_id: str, upstream: UpstreamStream, stream: ClientStream) -> None:
         """Pass each upstream event to the client stream. End the client stream when the upstream stream ends.
@@ -236,6 +245,9 @@ class EventProxy:
         try:
             async for event, body in upstream.events():
                 out = with_agent(agent, body)
+                if event == "reply":
+                    out["language"] = self.languages.language(agent, session_id, str(out.get("command_id", "")),
+                                                              str(out.get("message", "")))
                 try:
                     check_session_event(event, out)
                 except MessageError as exc:

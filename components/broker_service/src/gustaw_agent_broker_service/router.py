@@ -9,7 +9,6 @@ from gustaw_agent_broker_client.models import Provider
 
 from . import logs
 from .agent_api import AgentApiProvider
-from .language import detector
 from .opencode import OpencodeProvider
 from .provider import AgentProvider
 from .settings import AgentSettings, Settings
@@ -31,8 +30,7 @@ def factories(opencode_password: str | None = None) -> dict[Provider, ProviderFa
 
         def _opencode(agent: AgentSettings, settings: Settings) -> AgentProvider:
             return OpencodeProvider(agent.name, agent.url, password, settings.agent_request_timeout,
-                                    agent.workspace_root or "/home/opencode/workspace",
-                                    detector(settings.languages, settings.language_threshold), settings.reply_replay)
+                                    agent.workspace_root or "/home/opencode/workspace", settings.reply_replay)
         made[Provider.OPENCODE] = _opencode
     return made
 

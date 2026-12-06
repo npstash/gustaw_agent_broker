@@ -22,6 +22,7 @@ def test_default_configuration_follows_the_design() -> None:
     assert conf.get_str("docker.hostops") == ""
     assert conf.get_list("language.languages") == ["en", "pl"]
     assert conf.get_float("language.threshold") == 0.70
+    assert conf.get_int("language.min_words") == 4
     assert conf.get_str("cert.file") == "server.crt"
     assert conf.get_str_map("credentials.secrets.tls_private_key") == {
         "key": "private_key", "env": "GUSTAW_AGENT_BROKER_TLS_PRIVATE_KEY"}
