@@ -1,4 +1,4 @@
-"""The provider opencode against a fake OpenCode 2.2.7."""
+"""The provider opencode against a fake OpenCode 2.4.2."""
 from __future__ import annotations
 
 import asyncio
@@ -27,7 +27,8 @@ def run(test: Test) -> None:
         fake = FakeOpencode()
         await fake.start()
         provider = OpencodeProvider("opencode", fake.url, PASSWORD, 5.0, ROOT, lambda text: "en" if text else None,
-                                    folder_wait=0.5, folder_poll=0.01, model_wait=0.3, model_poll=0.01)
+                                    folder_wait=0.5, folder_poll=0.01, model_wait=0.3, model_list_wait=0.3,
+                                    model_poll=0.01)
         try:
             await test(fake, provider)
         finally:
@@ -393,5 +394,17 @@ def test_a_model_that_opencode_lists_late_is_accepted() -> None:
         fake.partial_model_lists = 3          # the first lists after a start have no cloudflare models
         await provider.create_session(request("cloudflare/@cf/openai/gpt-oss-20b"))
         assert len(fake.sessions) == 1 and fake.partial_model_lists == 0
+
+    run(test)
+
+
+def test_an_empty_model_list_is_asked_again() -> None:
+    async def test(fake: FakeOpencode, provider: OpencodeProvider) -> None:
+        fake.empty_model_lists = 3          # the first lists of a location that OpenCode starts again are empty
+        models = await provider.list_models()
+        assert models["default"] == "cloudflare/@cf/openai/gpt-oss-20b" and fake.empty_model_lists == 0
+        fake.empty_model_lists = 10_000     # OpenCode has no model: 503 after the wait
+        with pytest.raises(AgentUnavailableError):
+            await provider.list_models()
 
     run(test)

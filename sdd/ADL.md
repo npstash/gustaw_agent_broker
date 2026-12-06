@@ -87,3 +87,5 @@ The commit ID of each entry of 20261114 and of 20261115-01 is the last commit of
 - 20261202-01 Nestor 7ef0a8026535 The broker can listen on several addresses: server.host is one address or a list
 - 20261205-01 Nestor d6d6e2d5e954 The base image floats: the Dockerfile names it by tag, update.sh pulls the tag and builds from its digest, and each build upgrades the apt packages from the live archive; this replaces the apt snapshot
 - 20261205-02 Nestor d6d6e2d5e954 update.sh keeps the image of the last build as gustaw_agent_broker:previous for a rollback; --purge does not remove it
+- 20261206-01 Opus-5.5 ef34d1046b9a GET /models of the provider opencode asks OpenCode again each 0.5 s for up to 10 s while its model list is empty, then gives 503 agent_unavailable
+- 20261206-02 Opus-5.5 ef34d1046b9a A requested model that OpenCode does not list yet gets a new check each 0.5 s for up to 30 s before the broker refuses it

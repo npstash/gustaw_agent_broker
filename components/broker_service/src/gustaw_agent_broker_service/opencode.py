@@ -1,4 +1,4 @@
-"""The provider ``opencode``: the broker API on the HTTP API of OpenCode 2.2.7.
+"""The provider ``opencode``: the broker API on the HTTP API of OpenCode 2.4.2.
 
 The provider keeps no state on disk. The session settings stay in the session at OpenCode: the model in its
 model, the tool policy in its permission rules and its metadata. The live events come from the event stream of
@@ -44,11 +44,13 @@ type Detect = Callable[[str], str | None]
 # The wait for the shell command that makes a workspace folder, and the interval of its checks.
 FOLDER_WAIT_S = 5.0
 FOLDER_POLL_S = 0.1
-# OpenCode loads its providers in the background: after a start, GET /api/model can give only a part of the models.
-# The wait for a requested model that is not in the list, and the interval of the checks.
+# OpenCode loads the providers of a location in the background. It starts a location again at the first request
+# after an idle time (about 1 h). Until the load ends, GET /api/model gives a partial or an empty list.
+# The wait for a requested model that is not in the list, the wait for an empty list, and the interval of the checks.
 MODEL_WAIT_S = 30.0
-MODEL_POLL_S = 2.0
-# The states of a shell command of POST /api/shell that end it. Assumption: OpenCode 2.2.7 gives one of them in
+MODEL_LIST_WAIT_S = 10.0
+MODEL_POLL_S = 0.5
+# The states of a shell command of POST /api/shell that end it. Assumption: OpenCode 2.4.2 gives one of them in
 # "status" or "state" of GET /api/shell/{id}. The provider also checks the folder itself, so an unknown state
 # only makes the wait longer.
 SHELL_END_STATES = frozenset({"exited", "completed", "complete", "done", "finished", "succeeded", "success",
@@ -193,7 +195,7 @@ class OpencodeProvider(AgentProvider):
     def __init__(self, agent: str, url: str, password: str, request_timeout: float, workspace_root: str,
                  detect: Detect, reply_replay: float = 600.0, folder_wait: float = FOLDER_WAIT_S,
                  folder_poll: float = FOLDER_POLL_S, model_wait: float = MODEL_WAIT_S,
-                 model_poll: float = MODEL_POLL_S):
+                 model_list_wait: float = MODEL_LIST_WAIT_S, model_poll: float = MODEL_POLL_S):
         self._agent = agent
         self._url = URL(url.rstrip("/"))
         self._auth = "Basic " + base64.b64encode(f"opencode:{password}".encode()).decode()
@@ -203,6 +205,7 @@ class OpencodeProvider(AgentProvider):
         self._folder_wait = folder_wait
         self._folder_poll = folder_poll
         self._model_wait = model_wait
+        self._model_list_wait = model_list_wait
         self._model_poll = model_poll
         self._reply_replay = reply_replay
         self._session: aiohttp.ClientSession | None = None
@@ -335,8 +338,17 @@ class OpencodeProvider(AgentProvider):
             chosen = str(ids[0]) if ids else ""
         return models, chosen
 
+    async def _models_until(self, done: Callable[[list[JsonValue]], bool], wait: float) -> tuple[list[JsonValue], str]:
+        """Ask GET /api/model again until ``done`` is true for the list or the wait ends. Give the last answer."""
+        end = time.monotonic() + wait
+        while True:
+            models, default = await self._models()
+            if done(models) or time.monotonic() >= end:
+                return models, default
+            await asyncio.sleep(self._model_poll)
+
     async def list_models(self) -> JsonObject:
-        models, default = await self._models()
+        models, default = await self._models_until(bool, self._model_list_wait)
         if not default:
             raise AgentUnavailableError(f"{self._agent}: OpenCode has no model")
         return {"models": models, "default": default}
@@ -352,14 +364,10 @@ class OpencodeProvider(AgentProvider):
 
     async def _model_listed(self, model: str) -> bool:
         """True if GET /api/model lists the model. Ask again until the wait ends: the list can be partial."""
-        end = time.monotonic() + self._model_wait
-        while True:
-            models, _ = await self._models()
-            if model in [m.get("id") for m in models if isinstance(m, dict)]:
-                return True
-            if time.monotonic() >= end:
-                return False
-            await asyncio.sleep(self._model_poll)
+        def listed(models: list[JsonValue]) -> bool:
+            return model in [m.get("id") for m in models if isinstance(m, dict)]
+        models, _ = await self._models_until(listed, self._model_wait)
+        return listed(models)
 
     # --- sessions ------------------------------------------------------------------------
 

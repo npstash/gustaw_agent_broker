@@ -1,6 +1,6 @@
-"""A fake OpenCode 2.2.7 for the tests of the provider opencode: the routes and the event shapes that the provider uses.
+"""A fake OpenCode 2.4.2 for the tests of the provider opencode: the routes and the event shapes that the provider uses.
 
-The shapes come from the OpenAPI document of OpenCode 2.2.7 and from live probes on the target host.
+The shapes come from the OpenAPI document of OpenCode 2.4.2 and from live probes on the target host.
 The routes of the folders: ``GET /api/fs/list`` gives 200 for a folder and 404 with ``FileNotFoundError`` for a
 missing one (probed). ``POST /api/shell`` runs one command; the fake runs only ``mkdir -p -- <path>``.
 Assumption, not probed: the shape ``{"data": {"id", "status", "exitCode"}}`` of the shell answers.
@@ -38,6 +38,9 @@ class FakeOpencode:
         self.mkdir_works = True
         # GET /api/model leaves out the cloudflare models for this count of requests, as after a start of OpenCode.
         self.partial_model_lists = 0
+        # GET /api/model gives an empty list and GET /api/model/default null for this count of requests of the list,
+        # as at the first request to a location that OpenCode starts again.
+        self.empty_model_lists = 0
         self.port = 0
         self._runner: web.AppRunner | None = None
 
@@ -86,6 +89,9 @@ class FakeOpencode:
             queue.put_nowait(item)
 
     async def _models(self, request: web.Request) -> web.Response:
+        if self.empty_model_lists > 0:
+            self.empty_model_lists -= 1
+            return web.json_response({"location": {"directory": "/w"}, "data": []})
         if self.partial_model_lists > 0:
             self.partial_model_lists -= 1
             partial = [m for m in MODELS if isinstance(m, dict) and m.get("providerID") != "cloudflare"]
@@ -93,7 +99,8 @@ class FakeOpencode:
         return web.json_response({"location": {"directory": "/w"}, "data": MODELS})
 
     async def _default(self, request: web.Request) -> web.Response:
-        return web.json_response({"location": {"directory": "/w"}, "data": MODELS[0]})
+        default = None if self.empty_model_lists > 0 else MODELS[0]
+        return web.json_response({"location": {"directory": "/w"}, "data": default})
 
     async def _create(self, request: web.Request) -> web.Response:
         body = request["body"]

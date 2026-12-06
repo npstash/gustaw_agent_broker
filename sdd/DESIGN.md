@@ -17,7 +17,7 @@ The Agent Broker gives one API for several coding agents. A client selects an ag
   - The broker is the only service with TLS and with a port on the LAN. Each agent listens on `127.0.0.1` only, with no TLS.
   - The broker controls the agent containers through the host operation service hostops. A host without hostops gives the Docker socket.
   - Each client uses one agent and one session at a time. Several clients work in parallel.
-  - OpenCode is not changed. The broker adapts to its API (version 2.2.7).
+  - OpenCode is not changed. The broker adapts to its API (version 2.4.2).
   - RAG, the model providers of OpenCode and the inside of each agent are out of scope.
 
 ## 3. System context (C4 level 1)
@@ -280,11 +280,11 @@ Rules for an agent:
 
 #### 6.2.1 Provider `opencode`
 
-The provider `opencode` implements the operations of section 6.1.1 with the HTTP API of OpenCode 2.2.7 (`/api/...`, HTTP basic authentication, username `opencode`, password: the OpenCode password of section 8.4). The routes and the shapes come from the OpenAPI document of OpenCode (`/openapi.json`) and from tests on the target host.
+The provider `opencode` implements the operations of section 6.1.1 with the HTTP API of OpenCode 2.4.2 (`/api/...`, HTTP basic authentication, username `opencode`, password: the OpenCode password of section 8.4). The routes and the shapes come from the OpenAPI document of OpenCode (`/openapi.json`) and from tests on the target host.
 
 | Broker operation | OpenCode |
 | --- | --- |
-| List the models | `GET /api/model`: each model as `providerID/id`, e.g. `cloudflare/@cf/openai/gpt-oss-20b`, with its name. DEFAULT_MODEL: `GET /api/model/default`. OpenCode loads its providers in the background, so the list can be partial after a start. A requested model that is not in the list gets a new `GET /api/model` each 2 s for up to 30 s, then `400` `invalid_setting`. |
+| List the models | `GET /api/model`: each model as `providerID/id`, e.g. `cloudflare/@cf/openai/gpt-oss-20b`, with its name. DEFAULT_MODEL: `GET /api/model/default`. OpenCode starts the services of a location at the first request after a start or an idle time of about 1 h. It loads the providers in the background, so the list can be partial or empty until the load ends. An empty list gets a new `GET /api/model` each MODEL_POLL (0.5 s) for up to MODEL_LIST_WAIT (10 s), then `503` `agent_unavailable`. A requested model that is not in the list gets a new `GET /api/model` each MODEL_POLL for up to MODEL_WAIT (30 s), then `400` `invalid_setting`. |
 | List the efforts | No call. The list is `["auto"]`, and DEFAULT_EFFORT is `auto`. Another effort gives `400` `invalid_setting`. |
 | Create a session | `POST /api/session` with `location.directory` (OPENCODE_WORKSPACE_ROOT (`/home/opencode/workspace`) and the workspace), `model` (`{id, providerID}`), `permissions` (the rules of the tool policy, "Tools") and `metadata` (`client`, `workspace`, `tools`). The session uses the default agent of OpenCode. A model that is not in the list gives `400` `invalid_setting`. |
 | Change the settings | `POST /api/session/{id}/model` with the new model. `409` `busy` in the state `working`. |
@@ -526,7 +526,7 @@ The decisions are in [ADL.md](ADL.md). This project has no ADR.
 ## 11. Open issues
 
 - `update.sh` pulls the project. `prepare.sh --override` only finds the vault and the vault tool. A newer project can need a newer vault tool. The owner pulls the dependencies by hand. Open: `update.sh` pulls them too, or they become submodules of the project ([#3](https://github.com/npstash/gustaw_agent_broker/issues/3)).
-- Not verified: the answers of `POST /api/shell` and `GET /api/shell/{id}` of OpenCode 2.2.7 have the ID in `data.id` and the end in `data.status`, `data.state` or `data.exitCode`. If not, the provider waits FOLDER_WAIT (5 s) or until the folder exists ([#5](https://github.com/npstash/gustaw_agent_broker/issues/5)).
+- Not verified: the answers of `POST /api/shell` and `GET /api/shell/{id}` of OpenCode 2.4.2 have the ID in `data.id` and the end in `data.status`, `data.state` or `data.exitCode`. If not, the provider waits FOLDER_WAIT (5 s) or until the folder exists ([#5](https://github.com/npstash/gustaw_agent_broker/issues/5)).
 - Not verified on the target host: Docker Compose reads `COMPOSE_FILE` of `.env` of the deploy folder with `--project-directory`. Only a host without hostops uses it ([#6](https://github.com/npstash/gustaw_agent_broker/issues/6)).
 - **MISSING:** the configuration values of OpenCode that `GET` and `PUT /agents/opencode/config` give ([#4](https://github.com/npstash/gustaw_agent_broker/issues/4)).
 - Not verified: OpenCode runs a prompt with a repeated ID only one time ([#7](https://github.com/npstash/gustaw_agent_broker/issues/7)).
@@ -558,6 +558,9 @@ The decisions are in [ADL.md](ADL.md). This project has no ADR.
 | VAULTKEEPER | empty | — | `credentials.vaultkeeper` | The socket of the daemon vaultkeeper, e.g. `/run/gustaw/vaultkeeper.sock`. With VAULT: the secrets come from vaultkeeper. Empty: no vaultkeeper |
 | FOLDER_WAIT | 5 | s | — | The provider `opencode`: maximum wait for a new workspace folder |
 | FOLDER_POLL | 0.1 | s | — | The provider `opencode`: interval of the checks of a new workspace folder |
+| MODEL_WAIT | 30 | s | — | The provider `opencode`: maximum wait for a requested model that OpenCode does not list |
+| MODEL_LIST_WAIT | 10 | s | — | The provider `opencode`: maximum wait for a model list of OpenCode that is empty |
+| MODEL_POLL | 0.5 | s | — | The provider `opencode`: interval of the requests of the model list during a wait |
 | LANGUAGES | `en`, `pl` | — | `language.languages` | Languages of the detection in the provider `opencode` |
 | LANGUAGE_THRESHOLD | 0.70 | — | `language.threshold` | Minimum confidence to change the language |
 | CERT_NAMES | `localhost`, `127.0.0.1`, and the names and addresses of the target host | — | `cert.names` (component client) | Names in the certificate |
