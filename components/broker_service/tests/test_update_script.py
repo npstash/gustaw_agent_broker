@@ -17,7 +17,7 @@ from ruamel.yaml import YAML
 
 PROJECT = Path(__file__).resolve().parents[3]
 LOOKUP = Path("components/client/src/gustaw_agent_broker_client/dependencies.py")
-SCRIPTS = ("update.sh", "prepare.sh", "compose.yaml", "compose.docker-socket.yaml")
+SCRIPTS = ("update.sh", "prepare.sh", "compose.yaml", "compose.docker-socket.yaml", "components/broker_service/Dockerfile")
 DEPENDENCIES = """[maya-agent-kit]
 ../maya
 ./maya
@@ -28,9 +28,11 @@ DEPENDENCIES = """[maya-agent-kit]
 """
 # A fake docker. It records its arguments in the file named by FAKE_DOCKER_LOG.
 # "docker image ls" prints the tags of FAKE_DOCKER_TAGS, one in each line. "docker image rm" of a tag in
-# FAKE_DOCKER_USED fails, as for an image that a container uses.
+# FAKE_DOCKER_USED fails, as for an image that a container uses. "docker image inspect" of the digests of an image
+# prints one digest of the image.
 FAKE_DOCKER = """#!/usr/bin/env bash
 printf 'docker %s\\n' "$*" >> "$FAKE_DOCKER_LOG"
+if [[ "$1 $2" == "image inspect" && "$*" == *RepoDigests* ]]; then ref="${@: -1}"; printf '%s@sha256:0123\\n' "${ref%:*}"; fi
 if [[ "$1 $2" == "image ls" ]]; then printf '%s' "${FAKE_DOCKER_TAGS:-}"; fi
 if [[ "$1 $2" == "image rm" && " ${FAKE_DOCKER_USED:-} " == *" ${3#*:} "* ]]; then exit 1; fi
 exit 0
@@ -144,13 +146,14 @@ def test_dry_run_gives_the_steps_in_order_and_runs_nothing(layout: Layout) -> No
     result = layout.run("--dry-run")
     assert result.returncode == 0, result.stderr
     names = steps(result.stdout)
-    assert [n.split()[0] for n in names] == ["check", "pull", "build", "prepare", "run", "done"]
+    assert [n.split()[0] for n in names] == ["check", "pull", "build", "pull", "prepare", "run", "done"]
     lines = result.stdout.splitlines()
     pull = lines.index("update: would run: git -C " + str(layout.project) + " pull --ff-only")
     build = next(i for i, line in enumerate(lines) if "docker build" in line)
     up = next(i for i, line in enumerate(lines) if line.endswith(" up -d"))
     assert pull < build < up
-    assert layout.docker_calls() == []            # a dry run calls no docker
+    # A dry run calls docker only to read: does the image of the last build exist.
+    assert layout.docker_calls() == ["docker image inspect gustaw_agent_broker:latest"]
     assert not (layout.project / ".local_assets").exists()   # and writes nothing
     assert not layout.deploy_dir.exists() and not layout.config_dir.exists()
 
@@ -158,9 +161,10 @@ def test_dry_run_gives_the_steps_in_order_and_runs_nothing(layout: Layout) -> No
 def test_dry_run_with_purge_prints_the_removal_of_the_old_images(layout: Layout) -> None:
     result = layout.run("--dry-run", "--purge")
     assert result.returncode == 0, result.stderr
-    assert [n.split()[0] for n in steps(result.stdout)] == ["check", "pull", "build", "remove", "prepare", "run", "done"]
+    assert [n.split()[0] for n in steps(result.stdout)] == ["check", "pull", "build", "pull", "remove", "prepare", "run",
+                                                            "done"]
     assert "update: would run: docker image rm of each gustaw_agent_broker:<commit> except latest and " in result.stdout
-    assert layout.docker_calls() == []
+    assert layout.docker_calls() == ["docker image inspect gustaw_agent_broker:latest"]
 
 
 def test_purge_removes_each_earlier_commit_image(layout: Layout) -> None:
@@ -168,8 +172,9 @@ def test_purge_removes_each_earlier_commit_image(layout: Layout) -> None:
     result = layout.run("--no-up", "--purge", tags=f"latest\n{commit}\nold1\n<none>\nold2\nold3\n", used="old2")
     assert result.returncode == 0, result.stderr
     calls = layout.docker_calls()
-    assert calls[1] == "docker image ls gustaw_agent_broker --format {{.Tag}}"
-    assert calls[2:] == [f"docker image rm gustaw_agent_broker:{name}" for name in ("old1", "old2", "old3")]
+    listed = calls.index("docker image ls gustaw_agent_broker --format {{.Tag}}")
+    assert calls[listed - 1].startswith("docker build ")
+    assert calls[listed + 1:] == [f"docker image rm gustaw_agent_broker:{name}" for name in ("old1", "old2", "old3")]
     assert "update: warning: a container uses gustaw_agent_broker:old2: it stays" in result.stderr
 
 
@@ -288,9 +293,14 @@ def test_real_run_pulls_builds_from_the_commit_and_starts(layout: Layout) -> Non
     assert not (context / "opt" / "maya").exists()       # the image holds no part of maya-agent-kit
     commit = git(layout.project, "rev-parse", "--short=12", "HEAD")
     calls = layout.docker_calls()
-    assert len(calls) == 2                       # without --purge, no image is removed
-    assert calls[0].startswith(f"docker build -t gustaw_agent_broker:{commit} -t gustaw_agent_broker:latest")
-    assert calls[1] == f"docker compose --project-directory {layout.deploy_dir} up -d"
+    # Pull the base image and build from its digest; keep the last image as previous; no image is removed.
+    assert calls[:4] == ["docker pull -q ubuntu:26.04", "docker image inspect --format {{range .RepoDigests}}{{println .}}{{end}} ubuntu:26.04",
+                         "docker image inspect gustaw_agent_broker:latest",
+                         "docker tag gustaw_agent_broker:latest gustaw_agent_broker:previous"]
+    assert len(calls) == 6
+    assert calls[4].startswith("docker build --build-arg BASE_IMAGE=ubuntu:26.04@sha256:0123 ")
+    assert f" -t gustaw_agent_broker:{commit} -t gustaw_agent_broker:latest " in calls[4]
+    assert calls[5] == f"docker compose --project-directory {layout.deploy_dir} up -d"
     assert layout.config_dir.is_dir()
     assert (layout.deploy_dir / "compose.yaml").read_text() == (PROJECT / "compose.yaml").read_text()
     assert (layout.deploy_dir / "compose.override.yaml").read_text() == "services: {}\n"
@@ -310,7 +320,7 @@ def test_real_run_without_override_removes_an_old_override(layout: Layout) -> No
     result = layout.run("--no-up")
     assert result.returncode == 0, result.stderr
     assert not (layout.deploy_dir / "compose.override.yaml").exists()
-    assert [c.split()[1] for c in layout.docker_calls()] == ["build"]
+    assert [c.split()[1] for c in layout.docker_calls()] == ["pull", "image", "image", "tag", "build"]
     assert not any(line.startswith("VAULT_DIR=") for line in layout.env_lines())
 
 
