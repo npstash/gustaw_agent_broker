@@ -496,7 +496,7 @@ def test_broker_detects_the_reply_language_for_an_agent_that_gives_none(in_tmp: 
     run(test, in_tmp)
 
 
-def test_broker_detects_the_language_of_notices_and_retry_statuses(in_tmp: Path) -> None:
+def test_broker_detects_the_language_of_notices_and_statuses(in_tmp: Path) -> None:
     """A background result changes the current language of the session; other notices do not."""
     polish = "Oto obiecany dowcip o programiście, który nie lubił testów."
     async def test(rig: Rig) -> None:
@@ -519,6 +519,9 @@ def test_broker_detects_the_language_of_notices_and_retry_statuses(in_tmp: Path)
             rig.agent.push(session_id, "notice", {"kind": "command_dropped", "command_id": None, "text": "OK"})
             dropped = await next_item(items)
             assert isinstance(dropped, abc_.NoticeEvent) and dropped.language == "pl"   # the result is sticky
+            rig.agent.push(session_id, "status", {"kind": "activity", "text": "Teraz sprawdzam konfigurację serwera i testy."})
+            activity = await next_item(items)
+            assert isinstance(activity, abc_.StatusEvent) and activity.language == "pl"
 
     run(test, in_tmp)
 

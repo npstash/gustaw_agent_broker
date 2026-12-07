@@ -240,11 +240,11 @@ class EventProxy:
         self.languages.forget(agent, session_id)
 
     def _add_language(self, agent: str, session_id: str, event: str, out: JsonObject) -> None:
-        """Write the language of the free text of a notice or a retry status. A background result is sticky."""
+        """Write the language of the free text of a notice or a status. A background result is sticky."""
         if event == "notice":
             out["language"] = self.languages.text_language(agent, session_id, str(out.get("text", "")),
                                                            sticky=out.get("kind") == "background_result")
-        elif event == "status" and out.get("kind") == "retry":
+        elif event == "status":
             out["language"] = self.languages.text_language(agent, session_id, str(out.get("text", "")))
 
     async def _pump(self, agent: str, session_id: str, upstream: UpstreamStream, stream: ClientStream) -> None:

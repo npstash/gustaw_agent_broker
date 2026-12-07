@@ -309,7 +309,8 @@ def test_session_stream_gives_state_first_then_live_events(tls: TlsFiles) -> Non
             assert sc.connection_state is abc_.ConnectionState.CONNECTED
             command_id = str(uuid.uuid4())
             await sc.send_command(command_id, "hi")
-            broker.push(sc.session_id, "status", {**scope(sc), "kind": "activity", "text": "Reading"})
+            broker.push(sc.session_id, "status", {**scope(sc), "kind": "activity", "text": "Reading",
+                                                "language": "en"})
             broker.push(sc.session_id, "reply", {**scope(sc), "command_id": command_id, "message": "Done", "language": "en"})
             broker.push(sc.session_id, "notice", {**scope(sc), "kind": "lifecycle", "command_id": None, "text": "New chat",
                                                 "language": "en"})
@@ -317,7 +318,7 @@ def test_session_stream_gives_state_first_then_live_events(tls: TlsFiles) -> Non
             got = [await next_item(items) for _ in range(5)]
             assert got == [
                 abc_.StateEvent("claude", sc.session_id, abc_.SessionState.WORKING),
-                abc_.StatusEvent("claude", sc.session_id, abc_.StatusKind.ACTIVITY, "Reading"),
+                abc_.StatusEvent("claude", sc.session_id, abc_.StatusKind.ACTIVITY, "Reading", language="en"),
                 abc_.ReplyEvent("claude", sc.session_id, command_id, "Done", "en"),
                 abc_.NoticeEvent("claude", sc.session_id, abc_.NoticeKind.LIFECYCLE, None, "New chat", "en"),
                 abc_.StateEvent("claude", sc.session_id, abc_.SessionState.IDLE)]
@@ -355,7 +356,8 @@ def test_several_session_clients_and_two_broker_clients(tls: TlsFiles) -> None:
         for session, items in zip(sessions, iterators):
             assert isinstance(await next_item(items), abc_.StateEvent)
         for index, session in enumerate(sessions):
-            broker.push(session.session_id, "status", {**scope(session), "kind": "activity", "text": f"s{index}"})
+            broker.push(session.session_id, "status", {**scope(session), "kind": "activity", "text": f"s{index}",
+                                                         "language": "en"})
         texts = await asyncio.gather(*(next_item(items) for items in iterators))
         assert [t.text for t in texts if isinstance(t, abc_.StatusEvent)] == ["s0", "s1", "s2"]
         assert [s.id for s in await first.list_sessions("claude")] == [s.session_id for s in sessions[:2]]
@@ -622,7 +624,7 @@ def test_full_queue_drops_the_connection_and_keeps_the_waiting_events(
             sc = bc.session("claude", session_id)
             await until(lambda: broker.open_streams(session_id) == 1)
             for index in range(10):
-                broker.push(session_id, "status", {**scope(sc), "kind": "activity", "text": f"s{index}"})
+                broker.push(session_id, "status", {**scope(sc), "kind": "activity", "text": f"s{index}", "language": "en"})
             queue = sc._stream._queue
             await until(lambda: broker.open_streams(session_id) == 0)
             assert queue.qsize() >= 3
@@ -695,12 +697,14 @@ def test_character_in_two_chunks(tls: TlsFiles) -> None:
             sc = bc.session("claude", session_id)
             items = sc.events()
             assert isinstance(await next_item(items), abc_.StateEvent)
-            raw = sse.encode("status", {"agent": "claude", "session": session_id, "kind": "activity", "text": "zażółć"})
+            raw = sse.encode("status", {"agent": "claude", "session": session_id, "kind": "activity", "text": "zażółć",
+                                       "language": "pl"})
             cut = raw.index("ż".encode()) + 1   # in the middle of the character
             broker.push_raw(session_id, raw[:cut])
             await asyncio.sleep(0.1)
             broker.push_raw(session_id, raw[cut:])
-            assert await next_item(items) == abc_.StatusEvent("claude", session_id, abc_.StatusKind.ACTIVITY, "zażółć")
+            assert await next_item(items) == abc_.StatusEvent("claude", session_id, abc_.StatusKind.ACTIVITY, "zażółć",
+                                                                       language="pl")
     run(test, tls)
 
 

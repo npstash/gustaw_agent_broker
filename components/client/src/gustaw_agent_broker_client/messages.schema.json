@@ -507,26 +507,12 @@
       ]
     },
     "StatusEvent": {
-      "description": "Status event of the broker API. The broker adds the field agent; it is required. For kind retry, the broker adds the language that it detects; it is required.",
+      "description": "Status event of the broker API. The broker adds the field agent and the language that it detects; both are required.",
       "$ref": "#/$defs/AgentApiStatusEvent",
       "required": [
-        "agent"
-      ],
-      "if": {
-        "properties": {
-          "kind": {
-            "const": "retry"
-          }
-        },
-        "required": [
-          "kind"
-        ]
-      },
-      "then": {
-        "required": [
-          "language"
-        ]
-      }
+        "agent",
+        "language"
+      ]
     },
     "ReplyEvent": {
       "description": "Reply event of the broker API. The broker adds the field agent and the language that it detects; both are required.",
@@ -635,7 +621,7 @@
         },
         "language": {
           "$ref": "#/$defs/Language",
-          "description": "kind retry: language of the text. Absent in the agent API: the Agent Broker detects it and writes it."
+          "description": "Language of the text. Absent in the agent API: the Agent Broker detects it and writes it."
         }
       },
       "required": [
@@ -663,8 +649,7 @@
       "else": {
         "properties": {
           "attempt": false,
-          "retry_at": false,
-          "language": false
+          "retry_at": false
         }
       }
     },
