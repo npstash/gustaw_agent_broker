@@ -69,7 +69,7 @@ VALID: dict[str, list[JsonValue]] = {
             "bad_request", "unauthorized", "not_found", "busy", "workspace_not_found", "agent_unavailable",
             "invalid_setting", "unsupported_tools")],
     "StateEvent": [{**SCOPE, "state": "working"}],
-    "StatusEvent": [{**SCOPE, "kind": "activity", "text": "Reading a file"},
+    "StatusEvent": [{**SCOPE, "kind": "activity", "text": "Reading a file", "language": "en"},
                     {**SCOPE, "kind": "retry", "text": "Timed out", "attempt": 2, "retry_at": "2026-11-16T10:00:00Z",
                      "language": "en"}],
     "ReplyEvent": [{**SCOPE, "command_id": CID, "message": "Done", "language": "en"}],
@@ -84,6 +84,7 @@ VALID: dict[str, list[JsonValue]] = {
     # The events of the agent API: the field agent is optional.
     "AgentApiStateEvent": [{"session": "ses_1", "state": "working"}, {**SCOPE, "state": "idle"}],
     "AgentApiStatusEvent": [{"session": "ses_1", "kind": "activity", "text": "Reading a file"},
+                            {"session": "ses_1", "kind": "activity", "text": "x", "language": "en"},
                             {"session": "ses_1", "kind": "retry", "text": "x", "attempt": 4,
                              "retry_at": "2026-11-16T10:00:00+00:00"}],
     "AgentApiReplyEvent": [{"session": "ses_1", "command_id": CID, "message": "Done"}],
@@ -135,7 +136,8 @@ INVALID: dict[str, list[JsonValue]] = {
     "SessionResult": [{}, {"session_state": "busy"}],
     "ErrorResponse": [{"error": "unknown", "message": "x"}, {"error": "busy"}],
     "StateEvent": [{"state": "idle"}, without({**SCOPE, "state": "idle"}, "session"), {**SCOPE, "state": "busy"}],
-    "StatusEvent": [{"kind": "activity", "text": "x"}, {**SCOPE, "kind": "other", "text": "x"},
+    "StatusEvent": [{"kind": "activity", "text": "x"}, {**SCOPE, "kind": "other", "text": "x", "language": "en"},
+                    {**SCOPE, "kind": "activity", "text": "x"},                                              # no language
                     {**SCOPE, "kind": "retry", "text": "x", "attempt": 2, "retry_at": "2026-11-16T10:00:00Z"}],  # no language
     "ReplyEvent": [
         {"command_id": CID, "message": "Done", "language": "en"},
@@ -155,8 +157,7 @@ INVALID: dict[str, list[JsonValue]] = {
         {"session": "ses_1", "kind": "retry", "text": "x"},                                       # no attempt, no time
         {"session": "ses_1", "kind": "retry", "text": "x", "attempt": 1, "retry_at": "2026-11-16T10:00:00Z"},
         {"session": "ses_1", "kind": "retry", "text": "x", "attempt": 2, "retry_at": "2026-11-16T11:00:00+01:00"},
-        {"session": "ses_1", "kind": "activity", "text": "x", "attempt": 2},                      # only for retry
-        {"session": "ses_1", "kind": "activity", "text": "x", "language": "en"}],                 # only for retry
+        {"session": "ses_1", "kind": "activity", "text": "x", "attempt": 2}],                     # only for retry
     "AgentApiReplyEvent": [{"session": "ses_1", "command_id": CID, "message": "Done", "language": "en"},
                            {"session": "ses_1", "command_id": CID}],
     "AgentApiNoticeEvent": [
@@ -305,6 +306,6 @@ def test_a_retry_status_gives_the_attempt_and_the_time() -> None:
     assert isinstance(event, models.StatusEvent)
     assert (event.kind, event.attempt, event.language) == (models.StatusKind.RETRY, 3, "en")
     assert event.retry_at == datetime.datetime(2026, 11, 16, 10, 0, 5, tzinfo=datetime.UTC)
-    activity = models.parse_event("status", {**SCOPE, "kind": "activity", "text": "Reading"})
+    activity = models.parse_event("status", {**SCOPE, "kind": "activity", "text": "Reading", "language": "en"})
     assert isinstance(activity, models.StatusEvent) and activity.attempt is None and activity.retry_at is None
-    assert activity.language is None
+    assert activity.language == "en"

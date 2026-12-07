@@ -100,3 +100,4 @@ The commit ID of each entry of 20261114 and of 20261115-01 is the last commit of
 - 20261207-05 Opus-5.5 66dc94f9c835 A notice of the broker stream has no session and uses the first language of LANGUAGES as the current language
 - 20261207-06 Opus-5.5 66dc94f9c835 A turn without a command and without text gives no notice
 - 20261207-07 Opus-5.5 66dc94f9c835 Provider opencode: a synthetic item starts a turn only when no turn runs; a turn runs until an assistant item ends with a finish other than tool-calls; the time of the last background result that a stream got stays in memory
+- 20261207-08 Opus-5.5 c931962002d7 The broker detects the language of the text of each status, also of the kind activity: an activity text can hold words of the agent; this changes 20261207-02

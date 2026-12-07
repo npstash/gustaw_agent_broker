@@ -191,7 +191,7 @@ A stream of a `stopped` session gets `state` `stopped` and starts nothing.
 | Event | Meaning |
 | --- | --- |
 | `state` | The state of the session ("Session state"). |
-| `status` | A short text for a person about the current activity of the agent, e.g. the tool that it uses. A client can speak it. Kind `activity`: what the agent does now. Kind `retry`: a request of the agent to its model failed, and the agent tries again; `attempt` is the number of the next try (the first try is 1), `retry_at` its time in UTC, `text` the error, `language` the language of the text. Each agent sends `retry` for its own retries. |
+| `status` | A short text for a person about the current activity of the agent, e.g. the tool that it uses. A client can speak it. Kind `activity`: what the agent does now. Kind `retry`: a request of the agent to its model failed, and the agent tries again; `attempt` is the number of the next try (the first try is 1), `retry_at` its time in UTC, `text` the error. `language` is the language of the text ("Text language"). Each agent sends `retry` for its own retries. |
 | `reply` | The answer to a command, with its `command_id` and its `language`. The broker gives the language ("Text language"). |
 | `notice` | A failure or a change of the session ("Failures"), or a background result ("Background results"), with its `language`. The broker gives the language ("Text language"). |
 | `log` | A log line of the agent, with its component and level. |
@@ -213,7 +213,7 @@ A stream of a `stopped` session gets `state` `stopped` and starts nothing.
 - The broker drops no event silently. It writes the number of lost events of a closed stream to its log.
 - The broker does not pass an event of an agent that does not agree with the schema. It writes a WARNING to its log.
 
-**Text language.** The broker gives the language of each free text of an agent, for each agent. One mechanism applies to all agents. The free texts are the `message` of a `reply`, the `text` of a `notice` of each kind, and the `text` of a `status` of the kind `retry`. The `text` of a `status` of the kind `activity` is a fixed text and has no language. A `log` has no language.
+**Text language.** The broker gives the language of each free text of an agent, for each agent. One mechanism applies to all agents. The free texts are the `message` of a `reply`, the `text` of a `notice` of each kind, and the `text` of a `status` of each kind. An `activity` text can hold words of the agent. A `log` has no language.
 
 - Each session has a current language. At first it is the first language of LANGUAGES (`en`).
 - The broker detects the language of a text with LANGUAGES and LANGUAGE_THRESHOLD (0.70). A text of fewer than LANGUAGE_MIN_WORDS (4) words, or a text below the threshold, gets the current language. Else it gets the detected language.

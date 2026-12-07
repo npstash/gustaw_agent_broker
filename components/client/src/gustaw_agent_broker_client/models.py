@@ -181,7 +181,8 @@ class StateEvent:
 
 @dataclass(frozen=True)
 class StatusEvent:
-    """A status of a session. ``attempt``, ``retry_at`` and ``language`` are set only for the kind ``retry``."""
+    """A status of a session. ``attempt`` and ``retry_at`` are set only for the kind ``retry``. The broker gives
+    the language of the text; it is None only in an object that a test makes."""
     agent: str
     session: str
     kind: StatusKind
@@ -384,7 +385,7 @@ def parse_event(event: str, body: JsonValue) -> StateEvent | StatusEvent | Reply
         return StatusEvent(agent=agent, session=_str(checked, "session"), kind=kind, text=_str(checked, "text"),
                            attempt=_int(checked, "attempt") if retry else None,
                            retry_at=_time(checked, "retry_at") if retry else None,
-                           language=_str(checked, "language") if retry else None)
+                           language=_str(checked, "language"))
     if event == "reply":
         return ReplyEvent(agent=agent, session=_str(checked, "session"), command_id=_str(checked, "command_id"),
                           message=_str(checked, "message"), language=_str(checked, "language"))
