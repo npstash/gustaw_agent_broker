@@ -70,13 +70,15 @@ VALID: dict[str, list[JsonValue]] = {
             "invalid_setting", "unsupported_tools")],
     "StateEvent": [{**SCOPE, "state": "working"}],
     "StatusEvent": [{**SCOPE, "kind": "activity", "text": "Reading a file"},
-                    {**SCOPE, "kind": "retry", "text": "Timed out", "attempt": 2, "retry_at": "2026-11-16T10:00:00Z"}],
+                    {**SCOPE, "kind": "retry", "text": "Timed out", "attempt": 2, "retry_at": "2026-11-16T10:00:00Z",
+                     "language": "en"}],
     "ReplyEvent": [{**SCOPE, "command_id": CID, "message": "Done", "language": "en"}],
     "NoticeEvent": [
-        {**SCOPE, "kind": "command_failed", "command_id": CID, "text": "Failed"},
-        {**SCOPE, "kind": "command_dropped", "command_id": None, "text": "Dropped"},
-        {**SCOPE, "kind": "lifecycle", "command_id": None, "text": "New chat"},
-        {"agent": "claude", "kind": "lifecycle", "command_id": None, "text": "Container started"},
+        {**SCOPE, "kind": "command_failed", "command_id": CID, "text": "Failed", "language": "en"},
+        {**SCOPE, "kind": "command_dropped", "command_id": None, "text": "Dropped", "language": "en"},
+        {**SCOPE, "kind": "lifecycle", "command_id": None, "text": "New chat", "language": "en"},
+        {**SCOPE, "kind": "background_result", "command_id": None, "text": "Oto dowcip.", "language": "pl"},
+        {"agent": "claude", "kind": "lifecycle", "command_id": None, "text": "Container started", "language": "en"},
     ],
     "LogEvent": [{"agent": "claude", "component": "api", "level": "INFO", "time": "10:00:00", "message": "up"}],
     # The events of the agent API: the field agent is optional.
@@ -87,6 +89,7 @@ VALID: dict[str, list[JsonValue]] = {
     "AgentApiReplyEvent": [{"session": "ses_1", "command_id": CID, "message": "Done"}],
     "AgentApiNoticeEvent": [
         {"session": "ses_1", "kind": "command_failed", "command_id": CID, "text": "Failed"},
+        {"session": "ses_1", "kind": "background_result", "command_id": None, "text": "Here is the joke."},
         {"kind": "lifecycle", "command_id": None, "text": "Started"},
         {"agent": "claude", "kind": "lifecycle", "command_id": None, "text": "Started"},
     ],
@@ -132,14 +135,16 @@ INVALID: dict[str, list[JsonValue]] = {
     "SessionResult": [{}, {"session_state": "busy"}],
     "ErrorResponse": [{"error": "unknown", "message": "x"}, {"error": "busy"}],
     "StateEvent": [{"state": "idle"}, without({**SCOPE, "state": "idle"}, "session"), {**SCOPE, "state": "busy"}],
-    "StatusEvent": [{"kind": "activity", "text": "x"}, {**SCOPE, "kind": "other", "text": "x"}],
+    "StatusEvent": [{"kind": "activity", "text": "x"}, {**SCOPE, "kind": "other", "text": "x"},
+                    {**SCOPE, "kind": "retry", "text": "x", "attempt": 2, "retry_at": "2026-11-16T10:00:00Z"}],  # no language
     "ReplyEvent": [
         {"command_id": CID, "message": "Done", "language": "en"},
         {**SCOPE, "command_id": CID, "message": "Done"}],
     "NoticeEvent": [
         {"kind": "lifecycle", "command_id": None, "text": "x"},
         {"agent": "claude", "kind": "command_failed", "command_id": CID, "text": "x"},
-        {**SCOPE, "kind": "other", "command_id": None, "text": "x"}],
+        {**SCOPE, "kind": "other", "command_id": None, "text": "x", "language": "en"},
+        {**SCOPE, "kind": "lifecycle", "command_id": None, "text": "x"}],                         # no language
     "LogEvent": [
         {"component": "api", "level": "INFO", "time": "10:00:00", "message": "up"},
         {"agent": "claude", "component": "api", "level": "LOUD", "time": "10:00:00", "message": "up"}],
@@ -150,11 +155,13 @@ INVALID: dict[str, list[JsonValue]] = {
         {"session": "ses_1", "kind": "retry", "text": "x"},                                       # no attempt, no time
         {"session": "ses_1", "kind": "retry", "text": "x", "attempt": 1, "retry_at": "2026-11-16T10:00:00Z"},
         {"session": "ses_1", "kind": "retry", "text": "x", "attempt": 2, "retry_at": "2026-11-16T11:00:00+01:00"},
-        {"session": "ses_1", "kind": "activity", "text": "x", "attempt": 2}],                     # only for retry
+        {"session": "ses_1", "kind": "activity", "text": "x", "attempt": 2},                      # only for retry
+        {"session": "ses_1", "kind": "activity", "text": "x", "language": "en"}],                 # only for retry
     "AgentApiReplyEvent": [{"session": "ses_1", "command_id": CID, "message": "Done", "language": "en"},
                            {"session": "ses_1", "command_id": CID}],
     "AgentApiNoticeEvent": [
-        {"kind": "command_failed", "command_id": CID, "text": "x"}, {"kind": "lifecycle", "text": "x"}],
+        {"kind": "command_failed", "command_id": CID, "text": "x"}, {"kind": "lifecycle", "text": "x"},
+        {"kind": "background_result", "command_id": None, "text": "x"}],                         # no session
     "AgentApiLogEvent": [{"component": "api", "level": "LOUD", "time": "10:00:00", "message": "up"},
                          {"agent": "", "component": "api", "level": "INFO", "time": "10:00:00", "message": "up"}],
 }
@@ -292,10 +299,12 @@ def test_data_with_too_many_levels_is_a_message_error() -> None:
 
 
 def test_a_retry_status_gives_the_attempt_and_the_time() -> None:
-    body: JsonObject = {**SCOPE, "kind": "retry", "text": "Timed out", "attempt": 3, "retry_at": "2026-11-16T10:00:05Z"}
+    body: JsonObject = {**SCOPE, "kind": "retry", "text": "Timed out", "attempt": 3, "retry_at": "2026-11-16T10:00:05Z",
+                        "language": "en"}
     event = models.parse_event("status", body)
     assert isinstance(event, models.StatusEvent)
-    assert (event.kind, event.attempt) == (models.StatusKind.RETRY, 3)
+    assert (event.kind, event.attempt, event.language) == (models.StatusKind.RETRY, 3, "en")
     assert event.retry_at == datetime.datetime(2026, 11, 16, 10, 0, 5, tzinfo=datetime.UTC)
     activity = models.parse_event("status", {**SCOPE, "kind": "activity", "text": "Reading"})
     assert isinstance(activity, models.StatusEvent) and activity.attempt is None and activity.retry_at is None
+    assert activity.language is None

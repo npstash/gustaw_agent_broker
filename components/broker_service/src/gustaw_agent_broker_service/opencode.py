@@ -180,6 +180,40 @@ def reply_text(items: list[JsonValue], command: str) -> str:
     return text
 
 
+# Items of the context that start a turn of the agent by themselves.
+TRIGGERS = ("user", "synthetic")
+
+
+def last_turn(items: list[JsonValue]) -> tuple[str | None, str, float | None]:
+    """The last turn of the context: its command ID (None if no broker command started it), its text, and the end.
+
+    A user message starts a turn. A synthetic item, e.g. the result of a background task, starts a turn only when
+    no turn runs; else it goes into the running turn. A turn runs until an assistant item ends with a finish other
+    than tool-calls. The end is the time of completion of the last assistant item in ms, or None.
+    """
+    command: str | None = None
+    text, done, running = "", None, False
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        kind = item.get("type")
+        if kind in TRIGGERS and (kind == "user" or not running):
+            item_id = item.get("id")
+            command = command_id(item_id) if kind == "user" and isinstance(item_id, str) else None
+            text, done, running = "", None, True
+        elif kind == "assistant":
+            times = item.get("time") if isinstance(item.get("time"), dict) else {}
+            completed = times.get("completed") if isinstance(times, dict) else None
+            text = _text_of(item) or text
+            done = completed if isinstance(completed, (int, float)) else None
+            running = item.get("finish") == "tool-calls" or done is None
+    return command, text, done
+
+
+def background_result(session_id: str, text: str) -> JsonObject:
+    return {"session": session_id, "kind": "background_result", "command_id": None, "text": text}
+
+
 def _state(info: JsonObject) -> str:
     """``working`` while the last change of the session is busy, else ``idle``."""
     times = info.get("time")
@@ -209,6 +243,8 @@ class OpencodeProvider(AgentProvider):
         self._session: aiohttp.ClientSession | None = None
         self._started = time.monotonic()
         self._running = RunningCommands()
+        # The time (ms) of the last background result that a stream got, for each session. Only in memory.
+        self._background_sent: dict[str, float] = {}
 
     @property
     def agent(self) -> str:
@@ -489,23 +525,19 @@ class OpencodeProvider(AgentProvider):
         items = context.get("data") if isinstance(context, dict) else None
         return items if isinstance(items, list) else []
 
-    def _last_reply(self, session_id: str, items: list[JsonValue]) -> JsonObject | None:
-        """The last reply of the session, if it is not older than REPLY_REPLAY, for the start of a stream."""
-        user_id: str | None = None
-        reply: JsonObject | None = None
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            if item.get("type") == "user" and isinstance(item.get("id"), str):
-                user_id = str(item["id"])
-            elif item.get("type") == "assistant":
-                times = item.get("time") if isinstance(item.get("time"), dict) else {}
-                done = times.get("completed") if isinstance(times, dict) else None
-                text = _text_of(item)
-                command = command_id(user_id) if user_id else None
-                if command and isinstance(done, (int, float)) and time.time() - done / 1000 <= self._reply_replay:
-                    reply = {"session": session_id, "command_id": command, "message": text}
-        return reply
+    def _last_reply(self, session_id: str, items: list[JsonValue]) -> Event | None:
+        """The reply or the background result of the last turn, for the start of a stream.
+
+        Only a turn that ended not more than REPLY_REPLAY ago. A background result only if no stream got it.
+        """
+        command, text, done = last_turn(items)
+        if done is None or time.time() - done / 1000 > self._reply_replay:
+            return None
+        if command is not None:
+            return ("reply", {"session": session_id, "command_id": command, "message": text})
+        if text.strip() and self._background_sent.get(session_id, 0.0) < done:
+            return ("notice", background_result(session_id, text))
+        return None
 
     async def open_session_stream(self, session_id: str) -> UpstreamStream:
         info = await self._info(session_id)
@@ -514,9 +546,9 @@ class OpencodeProvider(AgentProvider):
         items = await self._context(session_id)
         replay = self._last_reply(session_id, items)
         if replay is not None:
-            first.append(("reply", replay))
+            first.append(replay)
         running = self._running.get(session_id)
-        if state == "idle" and replay is not None and replay["command_id"] == running:
+        if state == "idle" and replay is not None and replay[1].get("command_id") == running:
             self._running.end(session_id, running)   # the command ended before the stream; the replay gives its reply
         elif state == "working" and running is None:
             command = last_command(items)       # e.g. after a restart of the broker during the command
@@ -524,7 +556,7 @@ class OpencodeProvider(AgentProvider):
                 self._running.set(session_id, command)
         response = await self._open_events()
         return OpencodeStream(response, session_id, first, f"{self._agent} session {session_id}",
-                              self._running, self._context)
+                              self._running, self._context, self._background_sent)
 
     async def open_agent_stream(self) -> UpstreamStream:
         return OpencodeStream(await self._open_events(), None, [], f"{self._agent} agent stream")
@@ -550,13 +582,15 @@ class OpencodeStream(UpstreamStream):
 
     def __init__(self, response: aiohttp.ClientResponse, session_id: str | None, first: list[Event],
                  label: str, running: RunningCommands | None = None,
-                 context: Callable[[str], Awaitable[list[JsonValue]]] | None = None):
+                 context: Callable[[str], Awaitable[list[JsonValue]]] | None = None,
+                 background_sent: dict[str, float] | None = None):
         self._response = response
         self._session = session_id
         self._first = first
         self.label = label
         self._running = running if running is not None else RunningCommands()
         self._context = context
+        self._background_sent = background_sent if background_sent is not None else {}
         self._command: str | None = None    # the command of the running turn, from inbox.delivered
         self._text = ""                     # the last text of the running turn
         self._retrying = False              # a retry is scheduled, and the model gave no output since
@@ -604,6 +638,8 @@ class OpencodeStream(UpstreamStream):
                 if not text and self._context is not None:
                     text = reply_text(await self._context(sid), command)     # the stream missed text.ended
                 events.append(("reply", {"session": sid, "command_id": command, "message": text}))
+            else:
+                events.extend(await self._background(sid))
             self._text = ""
             return [*events, ("state", {"session": sid, "state": "idle"})]
         if kind in ("session.execution.failed", "session.execution.interrupted"):
@@ -616,6 +652,18 @@ class OpencodeStream(UpstreamStream):
                                           "command_id": command, "text": text}))
             return [*events, ("state", {"session": sid, "state": "idle"})]
         return []
+
+    async def _background(self, sid: str) -> list[Event]:
+        """The result of a turn that no broker command started, e.g. after a background task."""
+        text = self._text
+        if not text and self._context is not None:
+            last, text, _ = last_turn(await self._context(sid))     # the stream missed text.ended
+            text = text if last is None else ""
+        if not text.strip():
+            log.info("%s: a turn without a command ended with no text", self.label)
+            return []
+        self._background_sent[sid] = time.time() * 1000
+        return [("notice", background_result(sid, text))]
 
     def _retry(self, sid: str, payload: JsonObject) -> list[Event]:
         """``status`` ``retry`` for a scheduled retry: the number of the next try, its time and the error."""

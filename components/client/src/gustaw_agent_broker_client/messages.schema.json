@@ -507,11 +507,26 @@
       ]
     },
     "StatusEvent": {
-      "description": "Status event of the broker API. The broker adds the field agent; it is required.",
+      "description": "Status event of the broker API. The broker adds the field agent; it is required. For kind retry, the broker adds the language that it detects; it is required.",
       "$ref": "#/$defs/AgentApiStatusEvent",
       "required": [
         "agent"
-      ]
+      ],
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "retry"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "required": [
+          "language"
+        ]
+      }
     },
     "ReplyEvent": {
       "description": "Reply event of the broker API. The broker adds the field agent and the language that it detects; both are required.",
@@ -548,10 +563,11 @@
       "additionalProperties": false
     },
     "NoticeEvent": {
-      "description": "Notice event of the broker API. The broker adds the field agent; it is required.",
+      "description": "Notice event of the broker API. The broker adds the field agent and the language that it detects; both are required.",
       "$ref": "#/$defs/AgentApiNoticeEvent",
       "required": [
-        "agent"
+        "agent",
+        "language"
       ]
     },
     "LogEvent": {
@@ -616,6 +632,10 @@
         "retry_at": {
           "$ref": "#/$defs/UtcDateTime",
           "description": "kind retry: the time of the next try"
+        },
+        "language": {
+          "$ref": "#/$defs/Language",
+          "description": "kind retry: language of the text. Absent in the agent API: the Agent Broker detects it and writes it."
         }
       },
       "required": [
@@ -643,7 +663,8 @@
       "else": {
         "properties": {
           "attempt": false,
-          "retry_at": false
+          "retry_at": false,
+          "language": false
         }
       }
     },
@@ -677,7 +698,7 @@
       "additionalProperties": false
     },
     "AgentApiNoticeEvent": {
-      "description": "Notice event of the agent API (a session stream or the agent stream). The field agent is optional.",
+      "description": "Notice event of the agent API (a session stream or the agent stream). The field agent is optional. kind background_result: the result of a turn that the agent started itself while no command was open, e.g. after a background task; command_id is null and session is required.",
       "type": "object",
       "properties": {
         "agent": {
@@ -694,7 +715,8 @@
           "enum": [
             "lifecycle",
             "command_failed",
-            "command_dropped"
+            "command_dropped",
+            "background_result"
           ]
         },
         "command_id": {
@@ -706,6 +728,10 @@
         },
         "text": {
           "type": "string"
+        },
+        "language": {
+          "$ref": "#/$defs/Language",
+          "description": "Language of the text. Absent in the agent API: the Agent Broker detects it and writes it."
         }
       },
       "required": [
@@ -719,7 +745,8 @@
           "kind": {
             "enum": [
               "command_failed",
-              "command_dropped"
+              "command_dropped",
+              "background_result"
             ]
           }
         },

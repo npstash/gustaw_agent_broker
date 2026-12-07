@@ -496,6 +496,33 @@ def test_broker_detects_the_reply_language_for_an_agent_that_gives_none(in_tmp: 
     run(test, in_tmp)
 
 
+def test_broker_detects_the_language_of_notices_and_retry_statuses(in_tmp: Path) -> None:
+    """A background result changes the current language of the session; other notices do not."""
+    polish = "Oto obiecany dowcip o programiście, który nie lubił testów."
+    async def test(rig: Rig) -> None:
+        session_id = rig.agent.add_session()
+        async with rig.client() as bc:
+            sc = bc.session("claude", session_id)
+            items = sc.events()
+            assert isinstance(await next_item(items), abc_.StateEvent)
+            rig.agent.push(session_id, "status", {"kind": "retry", "text": polish, "attempt": 2,
+                                                  "retry_at": "2026-12-07T10:00:00Z"})
+            status = await next_item(items)
+            assert isinstance(status, abc_.StatusEvent) and status.language == "pl"
+            rig.agent.push(session_id, "notice", {"kind": "command_dropped", "command_id": None, "text": "OK"})
+            dropped = await next_item(items)
+            assert isinstance(dropped, abc_.NoticeEvent) and dropped.language == "en"   # the retry is not sticky
+            rig.agent.push(session_id, "notice", {"kind": "background_result", "command_id": None, "text": polish})
+            result = await next_item(items)
+            assert isinstance(result, abc_.NoticeEvent)
+            assert (result.kind, result.command_id, result.language) == ("background_result", None, "pl")
+            rig.agent.push(session_id, "notice", {"kind": "command_dropped", "command_id": None, "text": "OK"})
+            dropped = await next_item(items)
+            assert isinstance(dropped, abc_.NoticeEvent) and dropped.language == "pl"   # the result is sticky
+
+    run(test, in_tmp)
+
+
 def test_open_command_is_forgotten_after_its_reply_and_after_delete(in_tmp: Path) -> None:
     async def test(rig: Rig) -> None:
         session_id = rig.agent.add_session()

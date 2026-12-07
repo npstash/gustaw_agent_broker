@@ -93,3 +93,10 @@ The commit ID of each entry of 20261114 and of 20261115-01 is the last commit of
 - 20261206-04 Nestor 91c581c24659 A reply of fewer than LANGUAGE_MIN_WORDS words keeps the current language of the session
 - 20261206-05 Opus-5.5 91c581c24659 Each session starts with the first language of LANGUAGES; a reply below the threshold keeps the current language; the current language stays in memory
 - 20261206-06 Opus-5.5 91c581c24659 The reply to a slash command has the language en and keeps the current language; a replayed reply has the language of its first delivery
+- 20261207-01 Nestor 66dc94f9c835 A turn that an agent starts itself and that ends while no command is open gives notice background_result with its text and no command_id, for all agents and all causes
+- 20261207-02 Nestor 66dc94f9c835 The broker detects the language of each free text of an agent: the reply message, the text of each notice and the text of a retry status; the field language of the notice and of the retry status is required in the broker API
+- 20261207-03 Nestor 66dc94f9c835 Only a reply and a background result change the current language of a session
+- 20261207-04 Nestor 66dc94f9c835 A background result that no stream got comes again at the start of a stream, like a reply, within REPLY_REPLAY
+- 20261207-05 Opus-5.5 66dc94f9c835 A notice of the broker stream has no session and uses the first language of LANGUAGES as the current language
+- 20261207-06 Opus-5.5 66dc94f9c835 A turn without a command and without text gives no notice
+- 20261207-07 Opus-5.5 66dc94f9c835 Provider opencode: a synthetic item starts a turn only when no turn runs; a turn runs until an assistant item ends with a finish other than tool-calls; the time of the last background result that a stream got stays in memory

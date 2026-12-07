@@ -19,7 +19,7 @@ from gustaw_agent_broker_client.messages import MessageError
 from . import logs
 from .docker import ContainerEngine, ContainerEvent
 from .errors import AgentError, AgentUnavailableError, DockerUnavailableError
-from .language import ReplyLanguages
+from .language import TextLanguages
 from .provider import UpstreamStream
 from .router import AgentEntry, Router
 from .streams import BrokerHub, ClientStream, SessionStreams
@@ -67,11 +67,11 @@ class EventProxy:
     """The streams of the broker. ``reconnect_interval`` is the wait between two tries to open an upstream stream."""
 
     def __init__(self, router: Router, docker: ContainerEngine, *, heartbeat: float, queue_limit: int,
-                 reconnect_interval: float, languages: ReplyLanguages | None = None,
+                 reconnect_interval: float, languages: TextLanguages | None = None,
                  sleep: Callable[[float], Awaitable[None]] = asyncio.sleep):
         self.router = router
         # The language of the replies: one mechanism for all agents.
-        self.languages = languages or ReplyLanguages(lambda text: None, "en", 4)
+        self.languages = languages or TextLanguages(lambda text: None, "en", 4)
         self.docker = docker
         self.heartbeat = heartbeat
         self.queue_limit = queue_limit
@@ -110,8 +110,11 @@ class EventProxy:
     # --- The broker stream -----------------------------------------------------------
 
     def publish(self, agent: str, event: str, body: JsonObject) -> None:
+        out = with_agent(agent, body)
+        if event == "notice":
+            out["language"] = self.languages.text_language(agent, None, str(out.get("text", "")))
         try:
-            self.hub.publish(event, with_agent(agent, body))
+            self.hub.publish(event, out)
         except MessageError as exc:
             log.warning("%s: an event of the broker stream is not correct; it is not passed: %s", agent, exc.summary)
 
@@ -236,6 +239,14 @@ class EventProxy:
         self.commands.pop((agent, session_id), None)
         self.languages.forget(agent, session_id)
 
+    def _add_language(self, agent: str, session_id: str, event: str, out: JsonObject) -> None:
+        """Write the language of the free text of a notice or a retry status. A background result is sticky."""
+        if event == "notice":
+            out["language"] = self.languages.text_language(agent, session_id, str(out.get("text", "")),
+                                                           sticky=out.get("kind") == "background_result")
+        elif event == "status" and out.get("kind") == "retry":
+            out["language"] = self.languages.text_language(agent, session_id, str(out.get("text", "")))
+
     async def _pump(self, agent: str, session_id: str, upstream: UpstreamStream, stream: ClientStream) -> None:
         """Pass each upstream event to the client stream. End the client stream when the upstream stream ends.
 
@@ -245,6 +256,7 @@ class EventProxy:
         try:
             async for event, body in upstream.events():
                 out = with_agent(agent, body)
+                self._add_language(agent, session_id, event, out)
                 if event == "reply":
                     out["language"] = self.languages.language(agent, session_id, str(out.get("command_id", "")),
                                                               str(out.get("message", "")))
@@ -268,5 +280,7 @@ class EventProxy:
             log.exception("%s: the upstream stream failed", stream.label)
         finally:
             if state == "working":
-                stream.offer("notice", command_failed(agent, session_id, self.commands.get((agent, session_id))))
+                failed = command_failed(agent, session_id, self.commands.get((agent, session_id)))
+                failed["language"] = self.languages.text_language(agent, session_id, UPSTREAM_ENDED)
+                stream.offer("notice", failed)
             stream.end()

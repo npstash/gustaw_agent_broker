@@ -18,7 +18,7 @@ from . import logs, router, settings, tls
 from .api import Api
 from .docker import ContainerEngine, DockerEngine
 from .hostops import HostopsEngine
-from .language import ReplyLanguages, detector
+from .language import TextLanguages, detector
 from .proxy import EventProxy
 from .settings import Settings
 from .version import version
@@ -55,7 +55,7 @@ class Broker:
         self.docker = container_engine(conf)
         opencode = secrets.get_secret("opencode_password") if "opencode_password" in settings.start_secrets(conf) else None
         self.router = router.build(conf, router.factories(opencode))
-        languages = ReplyLanguages(detector(conf.languages, conf.language_threshold), conf.languages[0],
+        languages = TextLanguages(detector(conf.languages, conf.language_threshold), conf.languages[0],
                                    conf.language_min_words)
         self.proxy = EventProxy(self.router, self.docker, heartbeat=conf.heartbeat_interval,
                                 queue_limit=conf.queue_limit, reconnect_interval=conf.reconnect_interval,

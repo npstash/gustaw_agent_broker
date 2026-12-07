@@ -12,8 +12,8 @@ from fake_opencode import PASSWORD, FakeOpencode
 
 from gustaw_agent_broker_client.jsontypes import JsonObject, JsonValue
 from gustaw_agent_broker_service.errors import AgentError, AgentUnavailableError
-from gustaw_agent_broker_service.opencode import (OpencodeProvider, command_id, message_id, mkdir_command, permission_rules,
-                                           shell_ended)
+from gustaw_agent_broker_service.opencode import (OpencodeProvider, command_id, last_turn, message_id, mkdir_command,
+                                           permission_rules, shell_ended)
 from gustaw_agent_broker_service.provider import Event
 
 type Test = Callable[[FakeOpencode, OpencodeProvider], Coroutine[object, object, None]]
@@ -406,5 +406,97 @@ def test_an_empty_model_list_is_asked_again() -> None:
         fake.empty_model_lists = 10_000     # OpenCode has no model: 503 after the wait
         with pytest.raises(AgentUnavailableError):
             await provider.list_models()
+
+    run(test)
+
+
+SYNTHETIC = "msg_2078b330f001jq84ORwcQ5w3Vw"      # an inbox item of OpenCode, e.g. the result of a background task
+
+
+def assistant(text: str, finish: str = "stop", done: int | None = None) -> JsonObject:
+    completed = int(time.time() * 1000) if done is None else done
+    return {"id": f"msg_{text}", "type": "assistant", "finish": finish, "time": {"completed": completed},
+            "content": [{"type": "text", "text": text}]}
+
+
+def test_last_turn_of_the_context() -> None:
+    cid = str(uuid.uuid4())
+    user: JsonObject = {"id": message_id(cid), "type": "user", "text": "hi"}
+    synthetic: JsonObject = {"id": SYNTHETIC, "type": "synthetic", "text": "<shell state=completed>"}
+    assert last_turn([user, assistant("Later.")])[:2] == (cid, "Later.")
+    # A synthetic item after the end of the turn starts a turn of its own.
+    assert last_turn([user, assistant("Later."), synthetic, assistant("Joke")])[:2] == (None, "Joke")
+    # A synthetic item while the turn runs goes into the turn of the command.
+    assert last_turn([user, assistant("", "tool-calls"), synthetic, assistant("Joke")])[:2] == (cid, "Joke")
+    # A user message of another tool: no command.
+    assert last_turn([{"id": SYNTHETIC, "type": "user"}, assistant("Hi")])[:2] == (None, "Hi")
+    assert last_turn([user])[2] is None
+
+
+def test_a_turn_without_a_command_gives_a_background_result_once() -> None:
+    async def test(fake: FakeOpencode, provider: OpencodeProvider) -> None:
+        sid = str((await provider.create_session(request()))["id"])
+        events = await finish(fake, provider, sid, [
+            ("session.inbox.delivered", {"inboxID": SYNTHETIC}),
+            ("session.execution.started", {}),
+            ("session.text.ended", {"text": "Here is the joke."}),
+            ("session.execution.succeeded", {})], 4)
+        assert [e[0] for e in events] == ["state", "state", "notice", "state"]
+        assert events[2][1] == {"session": sid, "kind": "background_result", "command_id": None,
+                                "text": "Here is the joke."}
+        # A new stream does not get it again: a stream got it.
+        earlier = int(time.time() * 1000) - 1000         # the end of the turn, before the stream got the result
+        fake.context[sid] = [{"id": SYNTHETIC, "type": "synthetic", "text": "x"}, assistant("Here is the joke.", done=earlier)]
+        stream = await provider.open_session_stream(sid)
+        first: list[Event] = []
+        await take(first, stream.events(), 1)
+        fake.emit("session.execution.started", {"sessionID": sid})
+        await take(first, stream.events(), 2)
+        await stream.close()
+        assert [e[0] for e in first] == ["state", "state"]
+
+    run(test)
+
+
+def test_a_new_stream_gives_a_background_result_that_no_stream_got() -> None:
+    async def test(fake: FakeOpencode, provider: OpencodeProvider) -> None:
+        sid = str((await provider.create_session(request()))["id"])
+        cid = str(uuid.uuid4())
+        fake.context[sid] = [{"id": message_id(cid), "type": "user", "text": "hi"}, assistant("Later."),
+                             {"id": SYNTHETIC, "type": "synthetic", "text": "x"}, assistant("Joke")]
+        stream = await provider.open_session_stream(sid)
+        events: list[Event] = []
+        await take(events, stream.events(), 2)
+        await stream.close()
+        assert events[1] == ("notice", {"session": sid, "kind": "background_result", "command_id": None,
+                                        "text": "Joke"})
+
+    run(test)
+
+
+def test_a_synthetic_item_while_a_command_runs_gives_the_reply_of_the_command() -> None:
+    async def test(fake: FakeOpencode, provider: OpencodeProvider) -> None:
+        sid = str((await provider.create_session(request()))["id"])
+        cid = str(uuid.uuid4())
+        await provider.send_command(sid, {"id": cid, "text": "hello"})
+        events = await finish(fake, provider, sid, [
+            ("session.inbox.delivered", {"inboxID": message_id(cid)}),
+            ("session.execution.started", {}),
+            ("session.inbox.delivered", {"inboxID": SYNTHETIC}),
+            ("session.text.ended", {"text": "Both done."}),
+            ("session.execution.succeeded", {})], 4)
+        assert events[2] == ("reply", {"session": sid, "command_id": cid, "message": "Both done."})
+
+    run(test)
+
+
+def test_a_turn_without_a_command_and_without_text_gives_no_notice() -> None:
+    async def test(fake: FakeOpencode, provider: OpencodeProvider) -> None:
+        sid = str((await provider.create_session(request()))["id"])
+        events = await finish(fake, provider, sid, [
+            ("session.inbox.delivered", {"inboxID": SYNTHETIC}),
+            ("session.execution.started", {}),
+            ("session.execution.succeeded", {})], 3)
+        assert [e[0] for e in events] == ["state", "state", "state"]
 
     run(test)

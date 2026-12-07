@@ -1,14 +1,14 @@
 """The language of the replies: one mechanism in the broker for all agents."""
 from __future__ import annotations
 
-from gustaw_agent_broker_service.language import ReplyLanguages, detector
+from gustaw_agent_broker_service.language import TextLanguages, detector
 
 POLISH = "Zmieniłem konfigurację i testy przechodzą bez błędów."
 ENGLISH = "I changed the configuration and the tests pass."
 
 
-def fixed(answers: dict[str, str | None]) -> ReplyLanguages:
-    return ReplyLanguages(lambda text: answers.get(text), "en", 4)
+def fixed(answers: dict[str, str | None]) -> TextLanguages:
+    return TextLanguages(lambda text: answers.get(text), "en", 4)
 
 
 def test_first_reply_and_short_replies_keep_the_current_language() -> None:
@@ -45,3 +45,19 @@ def test_forget_resets_the_session() -> None:
 def test_real_detector() -> None:
     detect = detector(("en", "pl"), 0.70)
     assert detect(POLISH) == "pl" and detect(ENGLISH) == "en" and detect("  ") is None
+
+
+def test_notice_text_gets_a_language_and_only_a_sticky_text_changes_the_current_language() -> None:
+    languages = fixed({POLISH: "pl", ENGLISH: "en"})
+    assert languages.text_language("claude", "s1", ENGLISH) == "en"
+    assert languages.language("claude", "s1", "c1", "OK") == "en"                  # not sticky: still the default
+    assert languages.text_language("claude", "s1", POLISH, sticky=True) == "pl"
+    assert languages.language("claude", "s1", "c2", "OK") == "pl"                  # the background result is sticky
+    assert languages.text_language("claude", "s1", "Failed.") == "pl"              # short: the current language
+
+
+def test_text_without_session_uses_the_default() -> None:
+    languages = fixed({POLISH: "pl"})
+    languages.language("claude", "s1", "c1", POLISH)
+    assert languages.text_language("claude", None, "Started.") == "en"
+    assert languages.text_language("claude", None, POLISH) == "pl"
