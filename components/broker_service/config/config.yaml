@@ -37,6 +37,7 @@ docker:
 language:
   languages: [en, pl]        # LANGUAGES
   threshold: 0.70            # LANGUAGE_THRESHOLD
+  min_words: 4               # LANGUAGE_MIN_WORDS: a shorter reply keeps the current language of the session
 
 # The certificate of the host. A relative path starts at the configuration folder of local.yaml.
 # certtool of the component client makes it.

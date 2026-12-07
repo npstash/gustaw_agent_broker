@@ -77,6 +77,7 @@ class NoticeKind(enum.StrEnum):
     LIFECYCLE = "lifecycle"
     COMMAND_FAILED = "command_failed"
     COMMAND_DROPPED = "command_dropped"
+    BACKGROUND_RESULT = "background_result"
 
 
 class LogLevel(enum.StrEnum):
@@ -180,13 +181,14 @@ class StateEvent:
 
 @dataclass(frozen=True)
 class StatusEvent:
-    """A status of a session. ``attempt`` and ``retry_at`` are set only for the kind ``retry``."""
+    """A status of a session. ``attempt``, ``retry_at`` and ``language`` are set only for the kind ``retry``."""
     agent: str
     session: str
     kind: StatusKind
     text: str
     attempt: int | None = None                      # the number of the next try; the first try is 1
     retry_at: datetime.datetime | None = None       # the time of the next try, in UTC
+    language: str | None = None                     # the language of the text, from the broker
 
 
 @dataclass(frozen=True)
@@ -200,12 +202,13 @@ class ReplyEvent:
 
 @dataclass(frozen=True)
 class NoticeEvent:
-    """``session`` is None in an event of the broker stream."""
+    """``session`` is None in an event of the broker stream. The broker gives the language of the text."""
     agent: str
     session: str | None
     kind: NoticeKind
     command_id: str | None
     text: str
+    language: str
 
 
 @dataclass(frozen=True)
@@ -380,13 +383,15 @@ def parse_event(event: str, body: JsonValue) -> StateEvent | StatusEvent | Reply
         retry = kind is StatusKind.RETRY
         return StatusEvent(agent=agent, session=_str(checked, "session"), kind=kind, text=_str(checked, "text"),
                            attempt=_int(checked, "attempt") if retry else None,
-                           retry_at=_time(checked, "retry_at") if retry else None)
+                           retry_at=_time(checked, "retry_at") if retry else None,
+                           language=_str(checked, "language") if retry else None)
     if event == "reply":
         return ReplyEvent(agent=agent, session=_str(checked, "session"), command_id=_str(checked, "command_id"),
                           message=_str(checked, "message"), language=_str(checked, "language"))
     if event == "notice":
         return NoticeEvent(agent=agent, session=_opt_str(checked, "session"), kind=NoticeKind(_str(checked, "kind")),
-                           command_id=_opt_str(checked, "command_id"), text=_str(checked, "text"))
+                           command_id=_opt_str(checked, "command_id"), text=_str(checked, "text"),
+                           language=_str(checked, "language"))
     return LogEvent(agent=agent, component=_str(checked, "component"), level=LogLevel(_str(checked, "level")),
                     time=_str(checked, "time"), message=_str(checked, "message"))
 

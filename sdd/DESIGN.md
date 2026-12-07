@@ -83,7 +83,7 @@ flowchart TD
         E --> P1
         E --> P2
         E --> CC
-        P2 --> LG[language]
+        E --> LG[language]
     end
     P1 -->|HTTP, SSE| A1[Claude server]
     P2 -->|HTTP, SSE| A2[OpenCode]
@@ -98,7 +98,7 @@ flowchart TD
   - **opencode:** translates each call and each event to and from the OpenCode API (section 6.2.1).
 - **container control:** starts, stops, restarts and inspects the container of an agent, and gives its lifecycle events. It has two implementations: through hostops, or through the Docker socket (section 6.2.2).
 - **event proxy:** opens one upstream stream for each client session stream. It keeps one upstream agent stream for each agent and merges them into the broker stream. It sends the heartbeat.
-- **language:** detects the language of a reply text. Only the `opencode` provider uses it. An agent that implements the agent API detects the language itself.
+- **language:** gives the language of each free text of each agent (section 6.1.1, "Text language"). The event proxy uses it. An agent gives no language.
 
 ### 5.2 Client library
 
@@ -184,32 +184,44 @@ A stream of a `stopped` session gets `state` `stopped` and starts nothing.
 - When the upstream session stream ends in the state `working`, e.g. the container of the agent ends, the broker sends `notice` `command_failed` for the open command. Then it closes the client stream. The client connects again.
 - The broker stream gives the end of a container (`notice` `lifecycle`). While the agent is not reachable, each call for it gives `503` `agent_unavailable`.
 
+**Background results.** An agent can start a turn itself, e.g. when a background task of an earlier command ends. A turn that ends while no command is open gives `notice` `background_result` with the result text. It has no `command_id`. A turn without text gives no notice. If a command is open, the agent puts the result into the turn of the command: it comes with the reply.
+
 **Events.**
 
 | Event | Meaning |
 | --- | --- |
 | `state` | The state of the session ("Session state"). |
-| `status` | A short text for a person about the current activity of the agent, e.g. the tool that it uses. A client can speak it. Kind `activity`: what the agent does now. Kind `retry`: a request of the agent to its model failed, and the agent tries again; `attempt` is the number of the next try (the first try is 1), `retry_at` its time in UTC, `text` the error. Each agent sends `retry` for its own retries. |
-| `reply` | The answer to a command, with its `command_id` and its `language`. |
-| `notice` | A failure or a change of the session ("Failures"). |
+| `status` | A short text for a person about the current activity of the agent, e.g. the tool that it uses. A client can speak it. Kind `activity`: what the agent does now. Kind `retry`: a request of the agent to its model failed, and the agent tries again; `attempt` is the number of the next try (the first try is 1), `retry_at` its time in UTC, `text` the error, `language` the language of the text. Each agent sends `retry` for its own retries. |
+| `reply` | The answer to a command, with its `command_id` and its `language`. The broker gives the language ("Text language"). |
+| `notice` | A failure or a change of the session ("Failures"), or a background result ("Background results"), with its `language`. The broker gives the language ("Text language"). |
 | `log` | A log line of the agent, with its component and level. |
 
 **Streams.** Both streams are SSE. The field `event` holds the type. The field `data` holds the JSON body. Events have no `id`.
 
 | Stream | Events | Fields in each event |
 | --- | --- | --- |
-| Session stream | `state`, `status`, `reply`, `notice` with the kinds `command_failed`, `command_dropped` and `lifecycle` (of the session) | `agent`, `session` |
+| Session stream | `state`, `status`, `reply`, `notice` with the kinds `command_failed`, `command_dropped`, `background_result` and `lifecycle` (of the session) | `agent`, `session` |
 | Broker stream | `notice` with the kind `lifecycle` (container started, restarted, ended; agent reachable, not reachable), `log` (log lines of an agent) | `agent` |
 
 - A container gives one lifecycle event for each end, with the exit code in the text. Docker sends the same event for a stop and for a crash. The broker does not remember which stops it started itself, so it does not tell the two apart.
 - The first event of a session stream is the current `state` of the session.
-- Then the agent sends the last reply again, if it is not older than REPLY_REPLAY (600 s) and no stream got it.
+- Then the agent sends the last reply or background result again, if it is not older than REPLY_REPLAY (600 s) and no stream got it.
 - After that, a stream carries only live events.
 - Several streams can read one session. Each one gets each event.
 - When the broker loses the upstream stream of a session, it closes the client stream. The client connects again.
 - Each client stream has a send queue of STREAM_QUEUE_LIMIT (100) events. When an event comes and the queue is full, the broker treats the link as broken. It closes the client stream and its upstream stream.
 - The broker drops no event silently. It writes the number of lost events of a closed stream to its log.
 - The broker does not pass an event of an agent that does not agree with the schema. It writes a WARNING to its log.
+
+**Text language.** The broker gives the language of each free text of an agent, for each agent. One mechanism applies to all agents. The free texts are the `message` of a `reply`, the `text` of a `notice` of each kind, and the `text` of a `status` of the kind `retry`. The `text` of a `status` of the kind `activity` is a fixed text and has no language. A `log` has no language.
+
+- Each session has a current language. At first it is the first language of LANGUAGES (`en`).
+- The broker detects the language of a text with LANGUAGES and LANGUAGE_THRESHOLD (0.70). A text of fewer than LANGUAGE_MIN_WORDS (4) words, or a text below the threshold, gets the current language. Else it gets the detected language.
+- The language of a reply and of a background result becomes the current language. The language of the other texts does not change it.
+- A notice of the broker stream has no session. It uses the first language of LANGUAGES as the current language.
+- The reply to a slash command has the language `en` and does not change the current language.
+- A reply that comes again, e.g. the replay at the start of a stream, has the same language as the first time.
+- The current language stays in memory. A restart of the broker or the deletion of the session resets it.
 
 **Heartbeat.** The broker writes an SSE comment line on each stream after HEARTBEAT_INTERVAL (15 s) with no data. A client that gets no data for HEARTBEAT_TIMEOUT (45 s) closes the connection and connects again. If a heartbeat write fails, the broker closes the upstream stream of that client.
 
@@ -237,7 +249,7 @@ Rules for an agent:
 - The agent stores the client ID and the workspace with the session.
 - The session ID does not change during the life of a session. This applies also when the agent starts a new chat inside the session.
 - `DELETE /sessions/{id}` removes the stored chat of the session.
-- The agent detects the language of each reply. `language` is required in each `reply` event.
+- The agent gives no language. A `reply` event of the agent API has no field `language` (section 8.2). The broker gives it (section 6.1.1).
 - The agent sends no heartbeat. The connection to the broker is local.
 - The agent does not send the field `agent` in an event. The broker writes the name of the agent into each event that it passes to a client. In the agent API, the field is optional (section 8.2).
 - The agent has no operation that restarts it. The broker restarts its container.
@@ -276,7 +288,7 @@ Rules for an agent:
 | provider | Each operation of section 6.1.1 for one kind of agent: `agent_api` passes it to the agent API (section 6.1.2), `opencode` translates it (section 6.2.1) | router, event proxy |
 | container control | `ContainerEngine`: start, stop, restart and inspect a container, and its lifecycle events (section 6.2.2) | api, event proxy |
 | event proxy | The upstream streams, the client streams, the broker stream | api |
-| language | The language of a reply text | provider `opencode` |
+| language | The language of each reply: the detection and the current language of each session | event proxy |
 
 #### 6.2.1 Provider `opencode`
 
@@ -302,21 +314,22 @@ The provider `opencode` implements the operations of section 6.1.1 with the HTTP
 
 | OpenCode event (`/api/event`) | Broker event |
 | --- | --- |
-| `session.inbox.delivered` | none: `inboxID` gives the command ID of the turn. A stream that opened later has no such event: it uses the running command of the session. |
+| `session.inbox.delivered` | none: `inboxID` gives the command ID of the turn. An item of OpenCode, e.g. the result of a background task (a synthetic item), has no command ID. A stream that opened later has no such event: it uses the running command of the session. |
 | `session.execution.started` | `state` `working` |
 | `session.step.started`, `session.tool.called` | `status` `activity`. After a `retry`, a `session.step.started` gives no event: the new try has no output yet. |
 | `session.retry.scheduled` | `status` `retry` with `attempt`, `retry_at` (from `at`) and the error message |
 | `session.text.started`, `session.reasoning.started`, `session.tool.input.started` after a `retry` | `status` `activity` `thinking`: the model answers again |
 | `session.text.ended` | none: the last text of the turn |
-| `session.execution.succeeded` | `reply` with the last text of the turn and the detected language; then `state` `idle`. Without a text of the turn, the text comes from the context. |
+| `session.execution.succeeded` | `reply` with the last text of the turn; then `state` `idle`. Without a text of the turn, the text comes from the context. A turn without a command gives `notice` `background_result` in place of the `reply`. |
 | `session.execution.failed` | `notice` `command_failed` with the error; then `state` `idle` |
 | `session.execution.interrupted` | `notice` `command_dropped`; then `state` `idle` |
 
 - The provider keeps no state on disk. The settings of a session stay in the session at OpenCode.
 - The provider keeps the running command of each session in memory. The end of the turn, a replayed reply of the command at the start of a stream and the deletion of the session remove it.
+- The replay reads the last turn from the context. A user message starts a turn. A synthetic item starts a turn only when no turn runs; else it goes into the running turn. A turn runs until an assistant item ends with a `finish` other than `tool-calls`.
+- The provider keeps in memory the time of the last background result that a stream got, for each session. The replay does not give a background result again that a stream got.
 - `GET /api/experimental/session/{id}/log?follow=true` gives no live events in OpenCode 2.2.7. The provider does not use it.
 - A turn can end with no text, e.g. a model that gives only reasoning: the reply is empty.
-- The language detection uses the languages of LANGUAGES (`en`, `pl`) and LANGUAGE_THRESHOLD (0.70). Below the threshold, the reply has the language `en`.
 - The folder of the workspaces is OPENCODE_WORKSPACE_ROOT (`/home/opencode/workspace`). OpenCode accepts a session in a folder that does not exist, but its prompts then give `404`. So the provider checks the folder with the API of OpenCode: a missing folder gives `404` `workspace_not_found`. With `force`, the provider makes it first with a shell command of OpenCode, as the user of the container. A folder that is still missing after FOLDER_WAIT (5 s) gives `404` `workspace_not_found`, and the log gets the start of the output of the command. The provider needs no Docker.
 - A workspace is the root or one folder directly below it. A name with `/`, a first `.` or a control character gives `400` `bad_request`.
 - The provider follows the session states and the failures of section 6.1.1. It gives no `stopped`: OpenCode continues each session.
@@ -415,6 +428,7 @@ Changes against the schema of the earlier API of the Claude server:
 | `StateEvent`, `StatusEvent`, `ReplyEvent`, `NoticeEvent` | New required fields `agent` and `session` in the events of a session stream. |
 | `NoticeEvent`, `LogEvent` of the broker stream | New required field `agent`. |
 | `AgentApiStateEvent`, `AgentApiStatusEvent`, `AgentApiReplyEvent`, `AgentApiNoticeEvent`, `AgentApiLogEvent` | New: the events of the agent API. The field `agent` is optional. |
+| `AgentApiReplyEvent`, `ReplyEvent` | `AgentApiReplyEvent` has no `language`. `ReplyEvent` has its own definition, with `agent` and `language` required. |
 | `ErrorResponse` | New error values: `workspace_not_found`, `agent_unavailable`. |
 | `RestartResult`, `ServerStatus` | Removed. |
 | `SessionCreateRequest`, `Session` | New: `model` (required), `effort`, `tools` (`ToolPolicy`). `Session` requires all three. |
@@ -445,7 +459,7 @@ Changes against the schema of the earlier API of the Claude server:
 | `streams.queue_limit` | STREAM_QUEUE_LIMIT of the broker |
 | `docker.hostops` | HOSTOPS_SOCKET |
 | `docker.socket` | DOCKER_SOCKET, if HOSTOPS_SOCKET is empty |
-| `language.languages`, `language.threshold` | LANGUAGES, LANGUAGE_THRESHOLD |
+| `language.languages`, `language.threshold`, `language.min_words` | LANGUAGES, LANGUAGE_THRESHOLD, LANGUAGE_MIN_WORDS |
 | `cert.file` | The certificate file |
 | `credentials.vault`, `credentials.vaultkeeper`, `credentials.secrets` | VAULT, VAULTKEEPER, and the key and the environment variable of each secret. The local file gives the vault entry of each secret |
 
@@ -516,7 +530,7 @@ The broker service gets its secrets with `secrets_proxy`, a copy of the referenc
 | hostops (gustaw_vaultkeeper) | Broker service on a host with hostops | Container control: `list-containers`, `control-container`, `watch-containers` |
 | Docker Engine API | Broker service on a host without hostops | Container control: direct HTTP calls on the Docker socket with aiohttp, no Docker library |
 | vaultkeeper (gustaw_vaultkeeper) | Broker service on a host with vaultkeeper | Secrets: `get` |
-| lingua-language-detector | Broker service | Language of the replies of OpenCode |
+| lingua-language-detector | Broker service | Language of the replies of each agent |
 | maya-agent-kit (vault tool) | Broker service with a vault and without vaultkeeper, certtool | Secrets |
 
 ## 10. Architecture decisions
@@ -561,8 +575,9 @@ The decisions are in [ADL.md](ADL.md). This project has no ADR.
 | MODEL_WAIT | 30 | s | — | The provider `opencode`: maximum wait for a requested model that OpenCode does not list |
 | MODEL_LIST_WAIT | 10 | s | — | The provider `opencode`: maximum wait for a model list of OpenCode that is empty |
 | MODEL_POLL | 0.5 | s | — | The provider `opencode`: interval of the requests of the model list during a wait |
-| LANGUAGES | `en`, `pl` | — | `language.languages` | Languages of the detection in the provider `opencode` |
+| LANGUAGES | `en`, `pl` | — | `language.languages` | Languages of the detection of the replies; the first is the language of a new session |
 | LANGUAGE_THRESHOLD | 0.70 | — | `language.threshold` | Minimum confidence to change the language |
+| LANGUAGE_MIN_WORDS | 4 | words | `language.min_words` | A shorter reply keeps the current language of the session |
 | CERT_NAMES | `localhost`, `127.0.0.1`, and the names and addresses of the target host | — | `cert.names` (component client) | Names in the certificate |
 | CERT_VALIDITY | 10 | years | `cert.validity_years` (component client) | Validity of the certificate |
 | DEFAULT_MODEL | each agent defines it | — | — | Model in `ModelList`: the starting value of a client |

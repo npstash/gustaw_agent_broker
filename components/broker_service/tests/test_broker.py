@@ -376,7 +376,7 @@ def test_session_stream_gives_state_first_then_the_events_in_order_with_agent(in
             command = str(uuid.uuid4())
             for index in range(20):
                 rig.agent.push(session_id, "status", {"kind": "activity", "text": f"s{index}"})
-            rig.agent.push(session_id, "reply", {"command_id": command, "message": "Done", "language": "en"})
+            rig.agent.push(session_id, "reply", {"command_id": command, "message": "Done"})
             rig.agent.push(session_id, "notice", {"kind": "command_failed", "command_id": command, "text": "x"})
             got = [await next_item(items) for _ in range(22)]
             assert [e.text for e in got[:20] if isinstance(e, abc_.StatusEvent)] == [f"s{i}" for i in range(20)]
@@ -470,6 +470,59 @@ def test_upstream_end_while_working_gives_command_failed(in_tmp: Path) -> None:
     run(test, in_tmp)
 
 
+def test_broker_detects_the_reply_language_for_an_agent_that_gives_none(in_tmp: Path) -> None:
+    async def test(rig: Rig) -> None:
+        session_id = rig.agent.add_session()
+        seen: list[str] = []
+        async with rig.client() as bc:
+            sc = bc.session("claude", session_id)
+            items = sc.events()
+            assert isinstance(await next_item(items), abc_.StateEvent)
+            for text in ("OK", "Zmieniłem konfigurację i wszystkie testy przechodzą bez błędów.", "OK",
+                         "/model opus"):
+                command = uuid.uuid4()
+                await sc.send_command(command, text if text.startswith("/") else "work")
+                assert isinstance(await next_item(items), abc_.StateEvent)
+                message = "Model zmieniony na opus i wszystko gotowe." if text.startswith("/") else text
+                rig.agent.push(session_id, "reply", {"command_id": str(command), "message": message})
+                reply = await next_item(items)
+                assert isinstance(reply, abc_.ReplyEvent) and reply.command_id == str(command)
+                seen.append(reply.language)
+                rig.agent.set_state(session_id, "idle")
+                assert isinstance(await next_item(items), abc_.StateEvent)
+        # Short: the default; Polish; short: the current language; a slash command: en.
+        assert seen == ["en", "pl", "pl", "en"]
+
+    run(test, in_tmp)
+
+
+def test_broker_detects_the_language_of_notices_and_retry_statuses(in_tmp: Path) -> None:
+    """A background result changes the current language of the session; other notices do not."""
+    polish = "Oto obiecany dowcip o programiście, który nie lubił testów."
+    async def test(rig: Rig) -> None:
+        session_id = rig.agent.add_session()
+        async with rig.client() as bc:
+            sc = bc.session("claude", session_id)
+            items = sc.events()
+            assert isinstance(await next_item(items), abc_.StateEvent)
+            rig.agent.push(session_id, "status", {"kind": "retry", "text": polish, "attempt": 2,
+                                                  "retry_at": "2026-12-07T10:00:00Z"})
+            status = await next_item(items)
+            assert isinstance(status, abc_.StatusEvent) and status.language == "pl"
+            rig.agent.push(session_id, "notice", {"kind": "command_dropped", "command_id": None, "text": "OK"})
+            dropped = await next_item(items)
+            assert isinstance(dropped, abc_.NoticeEvent) and dropped.language == "en"   # the retry is not sticky
+            rig.agent.push(session_id, "notice", {"kind": "background_result", "command_id": None, "text": polish})
+            result = await next_item(items)
+            assert isinstance(result, abc_.NoticeEvent)
+            assert (result.kind, result.command_id, result.language) == ("background_result", None, "pl")
+            rig.agent.push(session_id, "notice", {"kind": "command_dropped", "command_id": None, "text": "OK"})
+            dropped = await next_item(items)
+            assert isinstance(dropped, abc_.NoticeEvent) and dropped.language == "pl"   # the result is sticky
+
+    run(test, in_tmp)
+
+
 def test_open_command_is_forgotten_after_its_reply_and_after_delete(in_tmp: Path) -> None:
     async def test(rig: Rig) -> None:
         session_id = rig.agent.add_session()
@@ -482,7 +535,7 @@ def test_open_command_is_forgotten_after_its_reply_and_after_delete(in_tmp: Path
             assert isinstance(await next_item(items), abc_.StateEvent)
             assert rig.broker.proxy.commands == {("claude", session_id): str(command_id)}
             rig.agent.push(session_id, "reply", {"session": session_id, "command_id": str(command_id),
-                                                 "message": "done", "language": "en"})
+                                                 "message": "done"})
             assert isinstance(await next_item(items), abc_.ReplyEvent)
             assert rig.broker.proxy.commands == {}
             rig.agent.set_state(session_id, "idle")

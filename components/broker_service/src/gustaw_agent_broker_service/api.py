@@ -247,7 +247,7 @@ class Api:
         answer = await entry.provider.send_command(session_id, body)
         command_id = body.get("id")
         if answer.get("status") == "accepted" and isinstance(command_id, str):
-            self.proxy.note_command(entry.name, session_id, command_id)
+            self.proxy.note_command(entry.name, session_id, command_id, str(body.get("text", "")))
         return json_answer("CommandAccepted", answer, 202)
 
     async def models(self, request: web.Request) -> web.Response:

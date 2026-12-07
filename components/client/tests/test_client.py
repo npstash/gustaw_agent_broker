@@ -311,14 +311,15 @@ def test_session_stream_gives_state_first_then_live_events(tls: TlsFiles) -> Non
             await sc.send_command(command_id, "hi")
             broker.push(sc.session_id, "status", {**scope(sc), "kind": "activity", "text": "Reading"})
             broker.push(sc.session_id, "reply", {**scope(sc), "command_id": command_id, "message": "Done", "language": "en"})
-            broker.push(sc.session_id, "notice", {**scope(sc), "kind": "lifecycle", "command_id": None, "text": "New chat"})
+            broker.push(sc.session_id, "notice", {**scope(sc), "kind": "lifecycle", "command_id": None, "text": "New chat",
+                                                "language": "en"})
             broker.push(sc.session_id, "state", {**scope(sc), "state": "idle"})
             got = [await next_item(items) for _ in range(5)]
             assert got == [
                 abc_.StateEvent("claude", sc.session_id, abc_.SessionState.WORKING),
                 abc_.StatusEvent("claude", sc.session_id, abc_.StatusKind.ACTIVITY, "Reading"),
                 abc_.ReplyEvent("claude", sc.session_id, command_id, "Done", "en"),
-                abc_.NoticeEvent("claude", sc.session_id, abc_.NoticeKind.LIFECYCLE, None, "New chat"),
+                abc_.NoticeEvent("claude", sc.session_id, abc_.NoticeKind.LIFECYCLE, None, "New chat", "en"),
                 abc_.StateEvent("claude", sc.session_id, abc_.SessionState.IDLE)]
             await sc.close()
             assert [item async for item in items] == []
@@ -334,10 +335,11 @@ def test_broker_stream(tls: TlsFiles) -> None:
             items = bc.events()
             pending = asyncio.ensure_future(next_item(items))
             await until(lambda: len(broker._broker_streams) == 1)
-            broker.push_broker("notice", {"agent": "claude", "kind": "lifecycle", "command_id": None, "text": "restarted"})
+            broker.push_broker("notice", {"agent": "claude", "kind": "lifecycle", "command_id": None, "text": "restarted",
+                                          "language": "en"})
             broker.push_broker("log", {"agent": "claude", "component": "api", "level": "INFO", "time": "t",
                                        "message": "up"})
-            assert await pending == abc_.NoticeEvent("claude", None, abc_.NoticeKind.LIFECYCLE, None, "restarted")
+            assert await pending == abc_.NoticeEvent("claude", None, abc_.NoticeKind.LIFECYCLE, None, "restarted", "en")
             assert await next_item(items) == abc_.LogEvent("claude", "api", abc_.LogLevel.INFO, "t", "up")
         assert states == [abc_.ConnectionState.CONNECTING, abc_.ConnectionState.CONNECTED, abc_.ConnectionState.CLOSED]
     run(test, tls)
