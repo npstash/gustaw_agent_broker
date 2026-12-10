@@ -1,16 +1,16 @@
 # Image of the broker service.
-# The build context is .local_assets/build/ of the project: update.sh fills it with git archive of this project
-# into opt/gustaw_agent_broker/. The image holds no secret, no vault and no part of maya-agent-kit.
-# A host mounts the socket folder /run/gustaw of vaultkeeper and hostops, or the vault and the vault tool beside
-# the code (compose.override.yaml of the host).
-# The base image floats: ARG BASE_IMAGE names it by tag. The build script pulls the tag and gives
+# The build context is the root of the repository: the release workflow builds from the files of the tag.
+# .dockerignore keeps git data and local files out. The image holds no secret and no vault.
+# maya-auth comes as a release wheel, pinned by URL in requirements.txt.
+# A host mounts the socket folder /run/gustaw of the credential daemon and hostops (compose.override.yaml of the host).
+# The base image floats: ARG BASE_IMAGE names it by tag. The release workflow pulls the tag and gives
 # BASE_IMAGE with the digest of the pulled image, so the label gustaw.base.image records the digest.
-# Each build upgrades the apt packages from the live Ubuntu archive. For fixes of OS packages, deploy again.
+# Each build upgrades the apt packages from the live Ubuntu archive. For fixes of OS packages, release again.
 ARG BASE_IMAGE=ubuntu:26.04
 FROM ${BASE_IMAGE}
 ARG BASE_IMAGE
 LABEL gustaw.base.image=${BASE_IMAGE}
-# The build script sets BUILD_TIME at each build: each later step runs again, and apt upgrades the packages.
+# The release workflow sets BUILD_TIME at each build: each later step runs again, and apt upgrades the packages.
 ARG BUILD_TIME=unknown
 LABEL gustaw.build.time=${BUILD_TIME}
 
@@ -32,11 +32,10 @@ RUN printf 'Acquire::Retries "10";\nAcquire::http::Timeout "120";\nAcquire::http
     && rm -rf /var/lib/apt/lists/* \
     && python3 -m venv /opt/venv
 
-COPY opt /opt
+COPY . /opt/gustaw_agent_broker
 WORKDIR /opt/gustaw_agent_broker/components/broker_service
 # requirements.txt has the editable installs of the component client and of this component.
 # The service finds config/ from its source folder, so it must stay an editable install.
-# The vault tool (maya/tools/auth), if a host mounts it, needs cryptography and keyring: the component client installs them.
 # The service does not use pip at run time: the removal removes pip and its vendored copies from the image.
 RUN pip install -r requirements.txt \
     && python -m pip uninstall -y -q pip

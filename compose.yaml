@@ -1,17 +1,18 @@
 # Docker Compose of the Agent Broker. Portable: this file holds no host value.
 # prepare.sh copies this file into the deploy folder ${HOME}/containers/gustaw_agent_broker/ and writes .env beside it.
-# update.sh builds the image gustaw_agent_broker:latest. The process runs as HOST_UID:HOST_GID of .env: the service user
-# of the host (SERVICE_USER of config/service.env beside the override file), else the user of prepare.sh.
+# The release gustaw_agent_broker-vX.Y.Z replaces <version> with its version. The process runs as HOST_UID:HOST_GID
+# of .env: the service user of the host (SERVICE_USER of config/service.env beside the override file), else the user
+# of prepare.sh.
 # The rootfs is read-only. HOME and /tmp are tmpfs; the folders below HOME are host folders.
 # The container control: a host with the host operation service hostops mounts /run/gustaw with compose.override.yaml.
 # A host without hostops gets the Docker socket from compose.docker-socket.yaml: prepare.sh adds it.
-# A host adds the socket of vaultkeeper or a vault with compose.override.yaml.
+# A host adds the socket of the credential daemon with compose.override.yaml: it mounts /run/gustaw read-only.
 name: gustaw_agent_broker
 
 services:
   broker:
     container_name: gustaw_agent_broker
-    image: gustaw_agent_broker:latest
+    image: ghcr.io/npstash/gustaw_agent_broker:<version>
     network_mode: host
     restart: unless-stopped
     init: true
@@ -20,7 +21,7 @@ services:
     read_only: true
     security_opt:
       - no-new-privileges:true
-    # The secrets without a vault: GUSTAW_AGENT_BROKER_API_USERNAME, GUSTAW_AGENT_BROKER_API_PASSWORD and GUSTAW_AGENT_BROKER_TLS_PRIVATE_KEY_FILE.
+    # The secrets. Not necessary if the configuration names a vault and the socket of the credential daemon.
     env_file:
       - path: ${HOST_CONFIG_HOME:?run prepare.sh}/gustaw_agent_broker/gustaw_agent_broker.env
         required: false

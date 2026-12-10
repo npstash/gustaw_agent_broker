@@ -19,7 +19,7 @@ from types import EllipsisType
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
-from .jsontypes import JsonObject, JsonValue
+from gustaw_agent_broker_client.jsontypes import JsonObject, JsonValue
 
 
 class ConfigError(ValueError):
@@ -319,6 +319,14 @@ class ConfigFile:
         os.replace(tmp, target)
 
 
+def resolve_path(base_dir: Path, value: str) -> Path:
+    """Resolve a path from a configuration file. A relative path starts at ``base_dir``."""
+    path = Path(value)
+    if not path.is_absolute():
+        path = (Path(base_dir) / path).resolve()
+    return path
+
+
 def as_str(key: str, value: JsonValue) -> str:
     if not isinstance(value, str):
         raise ConfigError(f"{key} is not a string")
@@ -443,7 +451,7 @@ def secret_ref(value: JsonValue) -> None:
     """A secret reference: the vault entry and its key, and the environment variable.
 
     The committed configuration has no vault entry: the local file of the host adds it. Thus a reference needs
-    the key or the environment variable. ``secrets_proxy`` stops if a vault needs the entry and it is missing.
+    the key or the environment variable. certtool stops if the entry is missing.
     """
     fields = ("entry", "key", "env")
     if not (isinstance(value, dict) and value and set(value) <= set(fields)

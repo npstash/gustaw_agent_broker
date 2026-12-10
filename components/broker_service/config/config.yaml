@@ -40,20 +40,20 @@ language:
   min_words: 4               # LANGUAGE_MIN_WORDS: a shorter reply keeps the current language of the session
 
 # The certificate of the host. A relative path starts at the configuration folder of local.yaml.
-# certtool of the component client makes it.
+# certtool (run.sh cert) makes it.
 cert:
   file: server.crt
 
+# The secrets come from the credential store of maya-auth.
 # Without credentials.vault, each secret comes from its environment variable env, or from the file of <env>_FILE.
 # Give the private key with <env>_FILE: an env file cannot hold a value of more than one line.
-# With credentials.vault (the name of a vault in local.yaml), each secret comes from the vault; dependencies.txt finds it.
-# With credentials.vault and credentials.vaultkeeper, each secret comes from the daemon vaultkeeper of the host.
-# A vault needs the vault entry of each secret: local.yaml gives it, e.g. api_username: {entry: "<vault entry>"}.
+# With credentials.vault, each secret comes from the system entry and the key in the vault: through the credential
+# daemon at credentials.socket, or from the environment variable env. local.yaml gives the vault entry of each secret.
 credentials:
   vault: ""                          # empty: no vault; or the name of the vault
-  vaultkeeper: ""                    # empty: no vaultkeeper; or its socket, e.g. /run/gustaw/vaultkeeper.sock
+  socket: ""                         # empty: no credential daemon; or its socket, e.g. /run/gustaw/maya-auth-vaultkeeper-daemon.sock
   secrets:
-    tls_private_key: {key: private_key, env: GUSTAW_AGENT_BROKER_TLS_PRIVATE_KEY}
-    api_username: {key: username, env: GUSTAW_AGENT_BROKER_API_USERNAME}
-    api_password: {key: password, env: GUSTAW_AGENT_BROKER_API_PASSWORD}
-    opencode_password: {key: password, env: GUSTAW_AGENT_BROKER_OPENCODE_PASSWORD}
+    tls_private_key: {entry: "", key: private_key, env: GUSTAW_AGENT_BROKER_TLS_PRIVATE_KEY}
+    api_username: {entry: "", key: username, env: GUSTAW_AGENT_BROKER_API_USERNAME}
+    api_password: {entry: "", key: password, env: GUSTAW_AGENT_BROKER_API_PASSWORD}
+    opencode_password: {entry: "", key: password, env: GUSTAW_AGENT_BROKER_OPENCODE_PASSWORD}

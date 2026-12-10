@@ -16,13 +16,13 @@ from pathlib import Path
 import aiohttp
 from fake_agent import FakeAgent
 from fake_docker import FakeDocker
+from maya_auth import CredentialStore, CredentialStoreFactory, FakeSecret
 from yarl import URL
 
 import gustaw_agent_broker_client as abc_
-from gustaw_agent_broker_client import certtool
-from gustaw_agent_broker_client.vault import FakeSecrets
+from gustaw_agent_broker_service import certtool
 from gustaw_agent_broker_service.app import Broker
-from gustaw_agent_broker_service.settings import AgentSettings, Settings
+from gustaw_agent_broker_service.settings import AgentSettings, Credentials, SecretName, SecretRef, Settings
 from gustaw_agent_broker_service.tls import server_context
 
 USERNAME = "broker-user"
@@ -31,6 +31,12 @@ CONTAINER = "gustaw_claude_server"
 NO_TIMEOUT = 30.0    # the heartbeat timeout of the clients: a slow machine causes no reconnect
 RECONNECT = 0.1
 TEST_TIMEOUT = 20.0
+VAULT = "vault-example"
+API_LOGIN = SecretRef(entry="Example API 01", key="username", env="EXAMPLE_API_USERNAME")
+CREDENTIALS = Credentials(vault=VAULT, secrets={
+    SecretName.API_USERNAME: API_LOGIN,
+    SecretName.API_PASSWORD: SecretRef(entry="Example API 01", key="password", env="EXAMPLE_API_PASSWORD"),
+})
 
 
 @dataclass
@@ -48,8 +54,12 @@ def make_tls(folder: Path) -> TlsFiles:
     return TlsFiles(cert, key_pem)
 
 
-def fake_secrets(tls: TlsFiles) -> FakeSecrets:
-    return FakeSecrets({"api_username": USERNAME, "api_password": PASSWORD, "tls_private_key": tls.key_pem})
+def fake_secrets() -> CredentialStore:
+    """The fake credential store with the API login of CREDENTIALS. The rig gives the TLS key directly."""
+    return CredentialStoreFactory.fake(secrets=[
+        FakeSecret(vault=VAULT, system=API_LOGIN.entry, key="username", value=USERNAME),
+        FakeSecret(vault=VAULT, system=API_LOGIN.entry, key="password", value=PASSWORD),
+    ])
 
 
 def settings_for(agent: FakeAgent, tls: TlsFiles, *, heartbeat_interval: float = NO_TIMEOUT,
@@ -60,7 +70,7 @@ def settings_for(agent: FakeAgent, tls: TlsFiles, *, heartbeat_interval: float =
                 AgentSettings("opencode", "opencode", "http://127.0.0.1:1", "opencode", enabled=False)),
         hosts=("127.0.0.1",), port=0, heartbeat_interval=heartbeat_interval, queue_limit=queue_limit,
         docker_socket="docker.sock", cert_file=tls.cert, reconnect_interval=RECONNECT, agent_request_timeout=2.0,
-        docker_inspect_timeout=2.0, docker_control_timeout=2.0)
+        docker_inspect_timeout=2.0, docker_control_timeout=2.0, credentials=CREDENTIALS)
 
 
 @dataclass
@@ -111,7 +121,7 @@ def run(test: Callable[[Rig], Coroutine[object, object, None]], tmp_path: Path, 
         await agent.start()
         await docker.start()
         context = server_context(tls.cert, tls.key_pem, tmp_path / "scratch")
-        broker = Broker(settings_for(agent, tls, heartbeat_interval=heartbeat_interval, queue_limit=queue_limit), fake_secrets(tls), context)
+        broker = Broker(settings_for(agent, tls, heartbeat_interval=heartbeat_interval, queue_limit=queue_limit), fake_secrets(), context)
         await broker.start()
         rig = Rig(broker, agent, docker, tls, tmp_path / "scratch")
         try:

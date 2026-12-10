@@ -1,24 +1,24 @@
 """Make a new key pair for the broker.
 
-config/config.yaml holds the default values. The file of --config replaces the values of the same
+config/certtool.yaml holds the default values. The file of --config replaces the values of the same
 keys. Keep the file of a host, with its names, in the deployment project of the host.
 Write the certificate to cert.file. A relative path starts at the folder of its configuration file.
-Write the private key directly to the vault. Never show the key.
+Write the private key to key.pem beside the certificate, with the mode 600. Never show the key.
+Then print the auth command that puts the key into the vault. Delete key.pem after that command.
 The names in the certificate are cert.names of the configuration. A name that is an IP address
 becomes an IP address entry. Each other name becomes a DNS name.
 
-Usage: run.sh cert [--config FILE] [--vault-home DIR] [--entry NAME] [--cert FILE] [--days N]
-
-The clone key of this clone opens the vault. Without it, the vault tool asks for the
-passphrase, but only in an interactive terminal.
+Usage: run.sh cert [--config FILE] [--vault NAME] [--entry NAME] [--cert FILE] [--days N]
 """
 from __future__ import annotations
 
 import argparse
 import datetime
 import ipaddress
+import os
+import shlex
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
 from cryptography import x509
@@ -26,14 +26,15 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
+from gustaw_agent_broker_client.jsontypes import JsonValue
+
 from . import config as cfg
-from . import vault
-from .jsontypes import JsonValue
 
 PROJECT = Path(__file__).resolve().parents[2]
-CONFIG_FILE = PROJECT / "config" / "config.yaml"
+CONFIG_FILE = PROJECT / "config" / "certtool.yaml"
 COMMON_NAME = "agent-broker"
-AUTHORITY_INFO = "Private TLS key of the Agent Broker"
+# The file of the private key, in the folder of the certificate.
+KEY_FILE_NAME = "key.pem"
 DAYS_PER_YEAR = 365
 
 
@@ -50,8 +51,6 @@ VALIDATORS = {
     "credentials.vault": lambda v: None,
     "credentials.secrets.tls_private_key": cfg.secret_ref,
 }
-
-KeyWriter = Callable[[str, Path, str, str], None]
 
 
 def alt_names(names: Sequence[str]) -> list[x509.GeneralName]:
@@ -95,11 +94,11 @@ def make_key_pair(names: Sequence[str], days: int) -> tuple[bytes, str]:
     return cert_pem, key_pem
 
 
-def write_key_to_vault(key_pem: str, vault_home: Path, entry: str, key_name: str) -> None:
-    """Write the key into the vault entry. This is the only place that gets the key."""
-    credstore = vault.load_credstore(vault.vault_tool(PROJECT))
-    store = credstore.Store(vault_home, interactive=sys.stdin is not None and sys.stdin.isatty())
-    store.set_system(entry, authority_info=[AUTHORITY_INFO], secrets={key_name: key_pem})
+def write_key(key_pem: str, key_file: Path) -> None:
+    """Write the key to a new file with the mode 600. Stop if the file exists."""
+    fd = os.open(key_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as handle:
+        handle.write(key_pem)
 
 
 def cert_base(conf: cfg.ConfigFile) -> Path:
@@ -119,10 +118,10 @@ def configured_entry(conf: cfg.ConfigFile) -> str:
     return entry
 
 
-def main(argv: Sequence[str] | None = None, key_writer: KeyWriter = write_key_to_vault) -> int:
-    """Run certtool. ``key_writer`` stores the key; tests give a fake vault."""
+def main(argv: Sequence[str] | None = None) -> int:
+    """Run certtool."""
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    parser.add_argument("--vault-home", type=Path, help="default: credentials.vault of the configuration")
+    parser.add_argument("--vault", help="default: credentials.vault of the configuration")
     parser.add_argument("--entry", help="default: credentials.secrets.tls_private_key.entry of the file of --config")
     parser.add_argument("--cert", type=Path, help="default: cert.file of the configuration")
     parser.add_argument("--days", type=int, help="default: cert.validity_years of the configuration")
@@ -134,19 +133,25 @@ def main(argv: Sequence[str] | None = None, key_writer: KeyWriter = write_key_to
         conf = cfg.ConfigFile(CONFIG_FILE, VALIDATORS, local_path=args.config)
         key_name = conf.get_str("credentials.secrets.tls_private_key.key")
         entry: str = args.entry or configured_entry(conf)
-        vault_home: Path = args.vault_home or vault.find(conf.get_str("credentials.vault"), PROJECT)
-        cert: Path = args.cert or vault.resolve_path(cert_base(conf), conf.get_str("cert.file"))
+        vault_name: str = args.vault or conf.get_str("credentials.vault")
+        cert: Path = args.cert or cfg.resolve_path(cert_base(conf), conf.get_str("cert.file"))
         names = cfg.as_str_list("cert.names", conf.get("cert.names"))
         days: int = args.days or round(conf.get_float("cert.validity_years") * DAYS_PER_YEAR)
-    except (cfg.ConfigError, vault.SecretError) as exc:
+        key_file = cert.parent / KEY_FILE_NAME
+        if key_file.exists():
+            raise cfg.ConfigError(f"the key file {key_file} exists; delete it first")
+    except cfg.ConfigError as exc:
         parser.error(str(exc))
     cert_pem, key_pem = make_key_pair(names, days)
-    key_writer(key_pem, vault_home, entry, key_name)
     cert.parent.mkdir(parents=True, exist_ok=True)
+    write_key(key_pem, key_file)
     cert.write_bytes(cert_pem)
     print(f"Certificate written to {cert}")
-    print(f"Private key written to the vault entry '{entry}' in {vault_home}")
-    print("Commit the certificate and the vault change. Deploy the certificate. Then restart the broker.")
+    print(f"Private key written to {key_file}")
+    print("Put the key into the vault:")
+    command = ["auth", "--vault", vault_name, "set-system", entry, "--secret-file", f"{key_name}={key_file}"]
+    print(f"  {shlex.join(command)}")
+    print(f"Then delete {key_file}. Commit the vault change. Deploy the certificate. Then restart the broker.")
     return 0
 
 

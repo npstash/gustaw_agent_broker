@@ -1,13 +1,15 @@
 """A fake broker for the tests of the client library: the broker API.
 
-It implements only what the tests need. It runs on 127.0.0.1 with TLS. The certificate comes
-from ``certtool.make_key_pair`` and stays in a temporary folder of pytest. The private key is
-a test key, not a secret.
+It implements only what the tests need. It runs on 127.0.0.1 with TLS. The certificate has the
+kind of the certificate of the broker and stays in a temporary folder of pytest. The private key
+is a test key, not a secret.
 """
 from __future__ import annotations
 
 import asyncio
 import base64
+import datetime
+import ipaddress
 import socket
 import ssl
 from collections import defaultdict
@@ -16,8 +18,12 @@ from pathlib import Path
 
 from aiohttp import web
 from aiohttp.typedefs import Handler
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
-from gustaw_agent_broker_client import certtool, messages, sse
+from gustaw_agent_broker_client import messages, sse
 from gustaw_agent_broker_client.jsontypes import JsonObject, JsonValue
 
 USERNAME = "broker-user"
@@ -32,13 +38,33 @@ class TlsFiles:
     key: Path
 
 
+def alt_name(name: str) -> x509.GeneralName:
+    """An IP address entry for an IP address, else a DNS name."""
+    try:
+        return x509.IPAddress(ipaddress.ip_address(name))
+    except ValueError:
+        return x509.DNSName(name)
+
+
 def make_tls_files(folder: Path, names: list[str] | None = None) -> TlsFiles:
-    """Make a key pair with certtool in ``folder``."""
-    cert_pem, key_pem = certtool.make_key_pair(names or ["localhost", "127.0.0.1"], 2)
+    """Make a self-signed ECDSA P-256 key pair in ``folder``, valid for 2 days."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "agent-broker")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (
+        x509.CertificateBuilder().subject_name(subject).issuer_name(subject).public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(minutes=5)).not_valid_after(now + datetime.timedelta(days=2))
+        .add_extension(x509.SubjectAlternativeName([alt_name(n) for n in names or ["localhost", "127.0.0.1"]]),
+                       critical=False)
+        .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+        .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+        .sign(key, hashes.SHA256()))
     folder.mkdir(parents=True, exist_ok=True)
     files = TlsFiles(folder / "server.crt", folder / "server.key")
-    files.cert.write_bytes(cert_pem)
-    files.key.write_text(key_pem, encoding="ascii")
+    files.cert.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    files.key.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                            serialization.NoEncryption()))
     return files
 
 

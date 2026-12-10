@@ -6,7 +6,7 @@ venv/
 *.egg-info/
 build/
 
-# The variables of compose.yaml, written by update.sh
+# The variables of compose.yaml, written by prepare.sh
 .env
 
 # Generated and intermediate files
@@ -16,4 +16,4 @@ build/
 *.tmp
 
 # The certificate of a host: it is in the deployment project of the host, not here
-components/client/tls/
+components/broker_service/tls/

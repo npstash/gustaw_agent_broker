@@ -177,7 +177,7 @@ def test_broker_controls_the_agent_through_hostops(in_tmp: Path) -> None:
         await agent.start()
         await hostops.start()
         conf = dataclasses.replace(settings_for(agent, tls), hostops_socket=SOCKET, docker_socket="no-docker.sock")
-        broker = Broker(conf, fake_secrets(tls), server_context(tls.cert, tls.key_pem, in_tmp / "scratch"))
+        broker = Broker(conf, fake_secrets(), server_context(tls.cert, tls.key_pem, in_tmp / "scratch"))
         await broker.start()
         try:
             await until(lambda: hostops.open_watches(CONTAINER) == 1 and agent.open_agent_streams == 1)

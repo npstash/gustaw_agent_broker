@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Prepare the deployment of the Agent Broker.
 #   prepare.sh                     make the host folders, copy compose.yaml into the deploy folder, write .env beside it
-#   prepare.sh --override FILE     also copy FILE as compose.override.yaml, and write the folders of the vault into .env
+#   prepare.sh --override FILE     also copy FILE as compose.override.yaml
 #   prepare.sh --dry-run ...       print the steps; change nothing
 # Run it as the user that deploys, not as root. The deploy folder is in the home of this user.
 # Service user: SERVICE_USER of config/service.env in the folder of FILE. The process then runs as the service user,
 # and the host folders are the XDG folders of the service user. sudo -u makes its folders and files.
 # Without a service user, the process runs as the user that deploys, with the XDG folders of this user.
-# Grants files: hostops-grants.yaml and vaultkeeper-grants.yaml of the project, and each .override.yaml of the folder
-# of FILE. The script replaces each ${NAME} with its value in .env and writes them into the deploy folder, mode 644.
+# Grants files: hostops-grants.yaml and maya-auth-vaultkeeper-daemon-grants.yaml of the project, and each
+# .override.yaml of the folder of FILE. The script replaces each ${NAME} with its value in .env and writes them into
+# the deploy folder, mode 644.
 # Container control: with hostops-grants.override.yaml beside FILE, the broker uses the host operation service
 # hostops, and the container gets no Docker socket. Else the script copies compose.docker-socket.yaml into the deploy
 # folder, adds it to COMPOSE_FILE of .env, and finds the GID of the Docker socket. The grants of the broker are values
@@ -21,15 +22,11 @@ set -euo pipefail
 
 SERVICE="gustaw_agent_broker"
 APP_FOLDER="gustaw_agent_broker"
-# The vault of the service, and the repository of the vault tool, as in dependencies.txt.
-VAULT="vault-gustaw_agent_broker"
-MAYA="maya-agent-kit"
 # The daemons of the host that read a grants file of the deploy folder.
-DAEMONS="hostops vaultkeeper"
+DAEMONS="hostops maya-auth-vaultkeeper-daemon"
 # The compose file of the Docker socket, for a host without hostops.
 DOCKER_SOCKET_COMPOSE="compose.docker-socket.yaml"
 PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LOOKUP="$PROJECT/components/client/src/gustaw_agent_broker_client/dependencies.py"
 
 fail() { echo "prepare: $*" >&2; exit 1; }
 
@@ -91,12 +88,6 @@ else
     [[ -z "$override" ]] || COMPOSE_FILE="$COMPOSE_FILE:$DEPLOY_DIR/compose.override.yaml"
     VARS="$VARS DOCKER_GID GUSTAW_AGENT_BROKER_DOCKER_SOCKET COMPOSE_FILE"
     echo "prepare: container control: the Docker socket"
-fi
-
-if [[ -n "$override" ]]; then
-    VAULT_DIR="$(python3 "$LOOKUP" "$VAULT" "$PROJECT")" || fail "the vault $VAULT is not found"
-    VAULT_TOOL_DIR="$(python3 "$LOOKUP" "$MAYA" "$PROJECT")/tools/auth" || fail "$MAYA is not found"
-    VARS="$VARS VAULT_DIR VAULT_TOOL_DIR"
 fi
 
 as_owner mkdir -p "$HOST_CONFIG_HOME/$APP_FOLDER"

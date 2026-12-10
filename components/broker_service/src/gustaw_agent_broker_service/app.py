@@ -1,6 +1,6 @@
 """Start and stop the broker service.
 
-``main`` reads the configuration, opens the secrets (vaultkeeper, the vault or the environment), makes the TLS
+``main`` reads the configuration, preloads the secrets into the credential store of maya-auth, makes the TLS
 context and runs the broker until SIGTERM or SIGINT. The broker keeps no state on disk.
 """
 from __future__ import annotations
@@ -10,17 +10,16 @@ import signal
 import ssl
 
 from aiohttp import web
+from maya_auth import CredentialStore, CredentialStoreError, CredentialStoreFactory
 
-from gustaw_agent_broker_client import config as cfg
-from gustaw_agent_broker_client import dependencies, secrets_proxy
-
+from . import config as cfg
 from . import logs, router, settings, tls
 from .api import Api
 from .docker import ContainerEngine, DockerEngine
 from .hostops import HostopsEngine
 from .language import TextLanguages, detector
 from .proxy import EventProxy
-from .settings import Settings
+from .settings import Credentials, SecretName, Settings
 from .version import version
 
 log = logs.get("broker")
@@ -37,30 +36,47 @@ def container_engine(conf: Settings) -> ContainerEngine:
                         control_timeout=conf.docker_control_timeout)
 
 
-def open_broker_secrets(conf: cfg.ConfigFile, values: Settings) -> secrets_proxy.Secrets:
-    """The secrets of the start (settings.start_secrets): from vaultkeeper, from the vault or from the environment."""
-    return secrets_proxy.open_secrets(settings.credentials(conf, settings.start_secrets(values)),
-                                      lambda name: dependencies.find(name, settings.PROJECT))
+def open_store(creds: Credentials) -> CredentialStore:
+    """The credential store with each secret of ``creds`` preloaded. Without a vault, only the environment."""
+    store = CredentialStoreFactory.default(socket=creds.socket)
+    for ref in creds.secrets.values():
+        if creds.vault:
+            store.preload(vault=creds.vault, system=ref.entry, key=ref.key, env=ref.env)
+        else:
+            store.preload(env=ref.env)
+    return store
+
+
+def read_secret(store: CredentialStore, creds: Credentials, name: SecretName) -> str:
+    """The value of the secret ``name`` of ``creds``."""
+    ref = creds.secrets[name]
+    if creds.vault:
+        return store.get_secret(vault=creds.vault, system=ref.entry, key=ref.key)
+    return store.get_secret(env=ref.env)
 
 
 class Broker:
     """The broker service: the API, the router, the event proxy and the container control.
 
-    ``secrets`` gives ``api_username`` and ``api_password``. ``ssl_context`` holds the certificate and the key.
+    ``store`` gives the API login and the OpenCode password of ``conf.credentials``. ``ssl_context`` holds the
+    certificate and the key.
     """
 
-    def __init__(self, conf: Settings, secrets: secrets_proxy.Secrets, ssl_context: ssl.SSLContext):
+    def __init__(self, conf: Settings, store: CredentialStore, ssl_context: ssl.SSLContext):
         self.settings = conf
         self.ssl_context = ssl_context
         self.docker = container_engine(conf)
-        opencode = secrets.get_secret("opencode_password") if "opencode_password" in settings.start_secrets(conf) else None
+        creds = conf.credentials
+        opencode = (read_secret(store, creds, SecretName.OPENCODE_PASSWORD)
+                    if SecretName.OPENCODE_PASSWORD in creds.secrets else None)
         self.router = router.build(conf, router.factories(opencode))
         languages = TextLanguages(detector(conf.languages, conf.language_threshold), conf.languages[0],
                                    conf.language_min_words)
         self.proxy = EventProxy(self.router, self.docker, heartbeat=conf.heartbeat_interval,
                                 queue_limit=conf.queue_limit, reconnect_interval=conf.reconnect_interval,
                                 languages=languages)
-        self.api = Api(self.router, self.docker, self.proxy, secrets.get_secret("api_username"), secrets.get_secret("api_password"))
+        self.api = Api(self.router, self.docker, self.proxy, read_secret(store, creds, SecretName.API_USERNAME),
+                       read_secret(store, creds, SecretName.API_PASSWORD))
         self._runner: web.AppRunner | None = None
         self.port: int | None = None
 
@@ -122,10 +138,11 @@ def main() -> int:
         conf = settings.load()
         values = settings.from_config(conf)
         logs.setup(values.log_level)
-        secrets = open_broker_secrets(conf, values)
-        context = tls.server_context(values.cert_file, secrets.get_secret("tls_private_key"), settings.TLS_SCRATCH)
-        broker = Broker(values, secrets, context)
-    except (cfg.ConfigError, secrets_proxy.SecretError, dependencies.DependencyError, OSError, ssl.SSLError) as exc:
+        store = open_store(values.credentials)
+        key_pem = read_secret(store, values.credentials, SecretName.TLS_PRIVATE_KEY)
+        context = tls.server_context(values.cert_file, key_pem, settings.TLS_SCRATCH)
+        broker = Broker(values, store, context)
+    except (cfg.ConfigError, CredentialStoreError, OSError, ssl.SSLError) as exc:
         log.error("Start failed: %s", exc)
         return 1
     try:

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from gustaw_agent_broker_client import config as cfg
+from gustaw_agent_broker_service import config as cfg
 from gustaw_agent_broker_service import api, router, settings, version
 from gustaw_agent_broker_service.agent_api import AgentApiProvider
 from gustaw_agent_broker_service.settings import AgentSettings, Settings

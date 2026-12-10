@@ -1,6 +1,7 @@
-"""certtool: the names, the validity and the key. The vault is a fake."""
+"""certtool: the names, the validity, the key file and the auth command."""
 import datetime
 import ipaddress
+import shlex
 from pathlib import Path
 
 import pytest
@@ -9,8 +10,8 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
-from gustaw_agent_broker_client import certtool, vault
-from gustaw_agent_broker_client import config as cfg
+from gustaw_agent_broker_service import certtool
+from gustaw_agent_broker_service import config as cfg
 
 NAMES = ["broker", "localhost", "127.0.0.1", "192.0.2.10", "broker.example.net"]
 CONFIG_TEXT = """\
@@ -19,20 +20,16 @@ cert:
   names: [{names}]
   validity_years: {years}
 credentials:
-  vault: vault-gustaw_agent_broker
+  vault: vault-example
   secrets:
     tls_private_key: {{entry: "Example TLS 01"}}
 """
 
 
-class FakeVault:
-    """Records each call. It stands for the vault."""
-
-    def __init__(self) -> None:
-        self.calls: list[tuple[str, Path, str, str]] = []
-
-    def write(self, key_pem: str, vault_home: Path, entry: str, key_name: str) -> None:
-        self.calls.append((key_pem, vault_home, entry, key_name))
+def auth_command(out: str) -> list[str]:
+    """The printed auth command as its arguments."""
+    [line] = [line for line in out.splitlines() if line.strip().startswith("auth ")]
+    return shlex.split(line)
 
 
 def san(cert: x509.Certificate) -> tuple[set[str], set[str]]:
@@ -84,86 +81,90 @@ def test_default_configuration_follows_the_design() -> None:
     assert conf.get_int("cert.validity_years") == 10
     assert conf.get_str("credentials.vault") == "vault-gustaw_agent_broker"
     assert conf.get_str_map("credentials.secrets.tls_private_key") == {"key": "private_key"}   # no vault entry
-    assert vault.resolve_path(certtool.PROJECT, conf.get_str("cert.file")) == certtool.PROJECT / "tls" / "server.crt"
+    assert cfg.resolve_path(certtool.PROJECT, conf.get_str("cert.file")) == certtool.PROJECT / "tls" / "server.crt"
 
 
 def test_main_uses_the_configured_names_and_validity(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     names = ["a.example", "10.0.0.7"]
-    fake = FakeVault()
     cert_file = tmp_path / "out" / "server.crt"
-    home = tmp_path / "vault-home"
-    args = ["--config", str(make_config(tmp_path, names, years=2)), "--vault-home", str(home), "--cert", str(cert_file)]
-    assert certtool.main(args, key_writer=fake.write) == 0
+    args = ["--config", str(make_config(tmp_path, names, years=2)), "--cert", str(cert_file)]
+    assert certtool.main(args) == 0
     cert = x509.load_pem_x509_certificate(cert_file.read_bytes())
     assert san(cert) == ({"a.example"}, {"10.0.0.7"})
     days = (cert.not_valid_after_utc - datetime.datetime.now(datetime.timezone.utc)).days
     assert 729 <= days <= 730
-    assert len(fake.calls) == 1
-    key_pem, vault_home, entry, key_name = fake.calls[0]
-    assert (vault_home, entry, key_name) == (home, "Example TLS 01", "private_key")
+    key_file = cert_file.parent / "key.pem"
+    assert key_file.stat().st_mode & 0o777 == 0o600
+    key_pem = key_file.read_text(encoding="ascii")
     assert key_pem.startswith("-----BEGIN PRIVATE KEY-----")
-    # The key goes only to the vault function: not to the output, not to a file.
+    key = serialization.load_pem_private_key(key_pem.encode("ascii"), password=None)
+    assert key.public_key().public_numbers() == cert.public_key().public_numbers()   # type: ignore[union-attr]
+    # The output gives the auth command and the deletion of the key file, and no part of the key.
     captured = capsys.readouterr()
+    assert auth_command(captured.out) == ["auth", "--vault", "vault-example", "set-system", "Example TLS 01",
+                                          "--secret-file", f"private_key={key_file}"]
+    assert f"delete {key_file}" in captured.out
     assert "PRIVATE" not in captured.out + captured.err
     assert key_pem.splitlines()[1] not in captured.out + captured.err
-    body = key_pem.splitlines()[1]
-    for file in tmp_path.rglob("*"):
-        if file.is_file():
-            assert body.encode() not in file.read_bytes(), file
     assert b"PRIVATE" not in cert_file.read_bytes()
 
 
-def test_entry_option_replaces_the_configured_entry(tmp_path: Path) -> None:
-    fake = FakeVault()
-    args = ["--config", str(make_config(tmp_path)), "--vault-home", str(tmp_path), "--cert", str(tmp_path / "c.crt"),
-            "--entry", "Other entry", "--days", "5"]
-    assert certtool.main(args, key_writer=fake.write) == 0
-    assert fake.calls[0][2] == "Other entry"
+def test_existing_key_file_stops_before_any_write(tmp_path: Path) -> None:
+    (tmp_path / "key.pem").write_text("old", encoding="ascii")
+    with pytest.raises(SystemExit):
+        certtool.main(["--config", str(make_config(tmp_path)), "--cert", str(tmp_path / "c.crt")])
+    assert (tmp_path / "key.pem").read_text(encoding="ascii") == "old" and not (tmp_path / "c.crt").exists()
+
+
+def test_options_replace_the_configured_entry_and_vault(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    args = ["--config", str(make_config(tmp_path)), "--cert", str(tmp_path / "c.crt"),
+            "--entry", "Other entry", "--vault", "vault-other", "--days", "5"]
+    assert certtool.main(args) == 0
+    command = auth_command(capsys.readouterr().out)
+    assert command[:5] == ["auth", "--vault", "vault-other", "set-system", "Other entry"]
     cert = x509.load_pem_x509_certificate((tmp_path / "c.crt").read_bytes())
     assert (cert.not_valid_after_utc - datetime.datetime.now(datetime.timezone.utc)).days in (4, 5)
 
 
 @pytest.mark.parametrize("names", [[], ["", "x"]])
 def test_bad_names_stop_before_any_write(tmp_path: Path, names: list[str]) -> None:
-    fake = FakeVault()
     path = tmp_path / "config.yaml"
     path.write_text(CONFIG_TEXT.format(names=", ".join(f'"{n}"' for n in names), years=10), encoding="utf-8")
     with pytest.raises(SystemExit):
-        certtool.main(["--config", str(path), "--vault-home", str(tmp_path), "--cert", str(tmp_path / "c.crt")],
-                      key_writer=fake.write)
-    assert fake.calls == [] and not (tmp_path / "c.crt").exists()
+        certtool.main(["--config", str(path), "--cert", str(tmp_path / "c.crt")])
+    assert not (tmp_path / "c.crt").exists() and not (tmp_path / "key.pem").exists()
 
 
-def test_host_configuration_replaces_the_names_and_places_the_certificate(tmp_path: Path) -> None:
-    fake = FakeVault()
+def test_host_configuration_replaces_the_names_and_places_the_certificate(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     host = tmp_path / "host"
     host.mkdir()
     local = host / "certtool.yaml"
     local.write_text("cert:\n  file: server.crt\n  names: [broker.example.net, 192.0.2.10]\n"
                      "credentials:\n  secrets:\n    tls_private_key: {entry: \"Example TLS 02\"}\n", encoding="utf-8")
-    assert certtool.main(["--config", str(local), "--vault-home", str(tmp_path)], key_writer=fake.write) == 0
+    assert certtool.main(["--config", str(local)]) == 0
     cert = x509.load_pem_x509_certificate((host / "server.crt").read_bytes())
     assert san(cert) == ({"broker.example.net"}, {"192.0.2.10"})
-    assert fake.calls[0][2:] == ("Example TLS 02", "private_key")   # the entry of the host, the key of the project
+    assert (host / "key.pem").is_file()
+    # The entry of the host, the vault and the key of the project.
+    assert auth_command(capsys.readouterr().out) == [
+        "auth", "--vault", "vault-gustaw_agent_broker", "set-system", "Example TLS 02",
+        "--secret-file", f"private_key={host / 'key.pem'}"]
 
 
 def test_missing_host_configuration_stops_before_any_write(tmp_path: Path) -> None:
-    fake = FakeVault()
     with pytest.raises(SystemExit):
-        certtool.main(["--config", str(tmp_path / "none.yaml"), "--vault-home", str(tmp_path),
-                       "--cert", str(tmp_path / "c.crt")], key_writer=fake.write)
-    assert fake.calls == [] and not (tmp_path / "c.crt").exists()
+        certtool.main(["--config", str(tmp_path / "none.yaml"), "--cert", str(tmp_path / "c.crt")])
+    assert not (tmp_path / "c.crt").exists() and not (tmp_path / "key.pem").exists()
 
 
-def test_missing_vault_entry_stops_before_any_write(tmp_path: Path) -> None:
-    fake = FakeVault()
+def test_missing_vault_entry_stops_before_any_write(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     local = tmp_path / "certtool.yaml"
     local.write_text("cert:\n  names: [broker.example.net]\n", encoding="utf-8")
     with pytest.raises(SystemExit):
-        certtool.main(["--config", str(local), "--vault-home", str(tmp_path), "--cert", str(tmp_path / "c.crt")],
-                      key_writer=fake.write)
-    assert fake.calls == [] and not (tmp_path / "c.crt").exists()
+        certtool.main(["--config", str(local), "--cert", str(tmp_path / "c.crt")])
+    assert not (tmp_path / "c.crt").exists() and not (tmp_path / "key.pem").exists()
+    capsys.readouterr()
     # --entry gives the entry without a configuration of the host.
-    assert certtool.main(["--config", str(local), "--vault-home", str(tmp_path), "--cert", str(tmp_path / "c.crt"),
-                          "--entry", "Example TLS 03"], key_writer=fake.write) == 0
-    assert fake.calls[0][2] == "Example TLS 03"
+    assert certtool.main(["--config", str(local), "--cert", str(tmp_path / "c.crt"), "--entry", "Example TLS 03"]) == 0
+    assert auth_command(capsys.readouterr().out)[4] == "Example TLS 03"

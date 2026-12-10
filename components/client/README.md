@@ -1,14 +1,24 @@
 # client
 
-The client library, the message schema and the certificate tool: a component of the project [Agent Broker](../../README.md). For the design, see [DESIGN.md](../../sdd/DESIGN.md), sections 5.2, 6.1.3, 6.1.4 and 8.2.
+The client library, the message schema and the contract suite: a component of the project [Agent Broker](../../README.md). For the design, see [DESIGN.md](../../sdd/DESIGN.md), sections 5.2, 6.1.3, 6.1.4 and 8.2.
 
-A client project installs this component with pip. The package is `gustaw_agent_broker_client`.
+The wheel is `gustaw-agent-broker-client`. The package is `gustaw_agent_broker_client`. Its dependencies are `aiohttp` and `jsonschema` only.
+
+## Install
+
+A client project installs the wheel of a release, pinned by URL, e.g. in `requirements.txt`:
+
+```
+gustaw-agent-broker-client @ https://github.com/npstash/gustaw_agent_broker/releases/download/gustaw-agent-broker-client-v0.0.1/gustaw_agent_broker_client-0.0.1-py3-none-any.whl
+```
+
+Each release also has `SHA256SUMS`. The tag `gustaw-agent-broker-client-vX.Y.Z` makes a release ([release-client.yml](../../.github/workflows/release-client.yml)). The tag version must be the version of `pyproject.toml`.
 
 ## Contents
 
 | Item | Use |
 | --- | --- |
-| `src/gustaw_agent_broker_client/messages.schema.json` | The contract of all messages (JSON Schema, draft 2020-12). Package data. |
+| `src/gustaw_agent_broker_client/messages.schema.json` | The contract of all messages (JSON Schema, draft 2020-12). Package data: read it with `messages.schema()`, not by a path. |
 | `src/gustaw_agent_broker_client/messages.py` | Check a message or an event against the schema: `validate_event` for the broker API, `validate_agent_event` for the agent API. |
 | `src/gustaw_agent_broker_client/api.py` | The interface: `BrokerClient` and `SessionClient`. |
 | `src/gustaw_agent_broker_client/client.py` | The implementation: `HttpBrokerClient` and `HttpSessionClient`. |
@@ -16,13 +26,8 @@ A client project installs this component with pip. The package is `gustaw_agent_
 | `src/gustaw_agent_broker_client/errors.py` | The errors of the broker API. |
 | `src/gustaw_agent_broker_client/stream.py` | The SSE stream with the heartbeat timeout and the reconnect. |
 | `src/gustaw_agent_broker_client/sse.py`, `tls.py` | SSE lines; the client TLS context. |
-| `src/gustaw_agent_broker_client/certtool.py` | Make a new key pair for the broker. |
-| `src/gustaw_agent_broker_client/config.py` | Read the YAML configuration. Keep the comments. A local file can add a field to a value with a validator, e.g. the vault entry of a secret reference. |
-| `src/gustaw_agent_broker_client/secrets_proxy.py` | Get secrets from vaultkeeper, from the vault or from environment variables. A copy of the reference code of maya-agent-kit. Do not change it. |
-| `src/gustaw_agent_broker_client/vault.py` | Find the vault tool for certtool (`maya/tools/auth`). `FakeSecrets` for tests. |
-| `src/gustaw_agent_broker_client/dependencies.py` | Find `maya-agent-kit` and the vault. A copy of the reference code. Do not change it. |
 | `src/gustaw_agent_broker_client/jsontypes.py` | The types of a JSON value. |
-| `config/config.yaml` | The default configuration of certtool: the certificate file, CERT_NAMES, CERT_VALIDITY, the vault and the key of the private key. The project names no vault entry. |
+| `src/gustaw_agent_broker_client/contract.py` | The contract suite of the agent API. |
 
 ## Use the client library
 
@@ -74,5 +79,5 @@ Change of session ([DESIGN.md](../../sdd/DESIGN.md), section 7.3):
 ## Run
 
 - Tests: `run.sh test`. The command runs the type check (mypy, strict) and the tests.
-- New key pair: `run.sh cert --config FILE`. FILE holds the values of the host: `cert.names`, `cert.file` and the vault entry of the key, `credentials.secrets.tls_private_key.entry`. `--entry` replaces the vault entry. A relative `cert.file` starts at the folder of FILE. The tool writes the certificate to `cert.file` and the private key to the vault entry. Keep FILE and the certificate in the deployment project of the host. Then deploy the certificate and restart the broker.
+- The certificate tool is in [broker_service](../broker_service/README.md).
 - The venv is in `.local_assets/venv`.

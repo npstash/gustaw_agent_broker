@@ -4,14 +4,11 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gustaw-agent-broker-client"
-version = "0.1.0"
-description = "The client library, the message schema and the certificate tool of the Agent Broker."
+version = "0.0.1"
+description = "The client library, the message schema and the contract suite of the Agent Broker."
 requires-python = ">=3.12"
 dependencies = [
     "aiohttp==3.14.4",
-    "ruamel.yaml==0.19.1",
-    "cryptography==50.0.2",
-    "keyring==25.7.0",
     "jsonschema==4.26.0",
 ]
 
@@ -19,4 +16,4 @@ dependencies = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-gustaw_agent_broker_client = ["*.json"]
+gustaw_agent_broker_client = ["*.json", "py.typed"]

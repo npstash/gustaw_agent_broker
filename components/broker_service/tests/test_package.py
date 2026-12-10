@@ -2,7 +2,8 @@
 from pathlib import Path
 
 import gustaw_agent_broker_service
-from gustaw_agent_broker_client import config as cfg
+from gustaw_agent_broker_service import settings
+from gustaw_agent_broker_service import config as cfg
 
 CONFIG_FILE = Path(__file__).resolve().parent.parent / "config" / "config.yaml"
 
@@ -25,25 +26,31 @@ def test_default_configuration_follows_the_design() -> None:
     assert conf.get_int("language.min_words") == 4
     assert conf.get_str("cert.file") == "server.crt"
     assert conf.get_str_map("credentials.secrets.tls_private_key") == {
-        "key": "private_key", "env": "GUSTAW_AGENT_BROKER_TLS_PRIVATE_KEY"}
+        "entry": "", "key": "private_key", "env": "GUSTAW_AGENT_BROKER_TLS_PRIVATE_KEY"}
     assert conf.get_str("agents.claude.provider") == "agent_api"
     assert conf.get_str("agents.opencode.container") == "opencode"
     assert conf.get_str("credentials.vault") == ""
-    assert conf.get_str("credentials.vaultkeeper") == ""
+    assert conf.get_str("credentials.socket") == ""
 
 
 def test_committed_configuration_names_no_vault_entry() -> None:
     """The project names no vault entry: the local file of the host gives it."""
-    lines = CONFIG_FILE.read_text(encoding="utf-8").splitlines()
-    assert all(line.lstrip().startswith("#") for line in lines if "entry" in line)
     conf = cfg.ConfigFile(CONFIG_FILE)
     refs = conf.section("credentials.secrets")
     assert set(refs) == {"tls_private_key", "api_username", "api_password", "opencode_password"}
     for ref in refs.values():
-        assert isinstance(ref, dict) and set(ref) == {"key", "env"}
+        assert isinstance(ref, dict) and set(ref) == {"entry", "key", "env"} and ref["entry"] == ""
 
 
 def test_certificate_values_have_one_source() -> None:
-    """CERT_NAMES and CERT_VALIDITY are only in the configuration of the component client."""
+    """CERT_NAMES and CERT_VALIDITY are only in the configuration of certtool."""
     conf = cfg.ConfigFile(CONFIG_FILE)
     assert conf.section("cert") == {"file": "server.crt"}
+
+
+def test_local_example_has_only_known_keys() -> None:
+    """local.example.yaml of the project root loads, and each of its keys is a configuration key."""
+    example = Path(__file__).resolve().parents[3] / "local.example.yaml"
+    conf = settings.load(local_path=example)
+    assert conf.unknown_keys == []
+    assert settings.from_config(conf).credentials.vault == "vault-example"

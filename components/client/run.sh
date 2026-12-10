@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Launcher of the component client.
 #   run.sh test [pytest args]   install the dev requirements and run the checks and the tests
-#   run.sh cert [args]          make a new key pair for the broker
 set -euo pipefail
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$dir"
@@ -28,12 +27,8 @@ case "${1:-}" in
         "$venv/bin/python" -m pip install --quiet -r requirements-dev.txt
         exec "$venv/bin/python" -m pytest tests "$@"
         ;;
-    cert)
-        shift
-        exec "$venv/bin/python" -m gustaw_agent_broker_client.certtool "$@"
-        ;;
     *)
-        echo "usage: run.sh test | cert [--config FILE] [--vault-home DIR] [--entry NAME] [--cert FILE] [--days N]" >&2
+        echo "usage: run.sh test [pytest args]" >&2
         exit 2
         ;;
 esac

@@ -1,6 +1,10 @@
 # Pinned runtime dependencies. The pins of the component client are in ../client/pyproject.toml.
+# The wheel of maya-auth comes from its GitHub release.
 -e ../client
 -e .
+maya-auth @ https://github.com/npstash/maya-auth/releases/download/maya-auth-v0.0.2/maya_auth-0.0.2-py3-none-any.whl
+cryptography==50.0.2
+keyring==25.7.0
+argcomplete==3.8.0
+ruamel.yaml==0.19.1
 lingua-language-detector==2.2.0
-# pip of the venv seed (python3 -m venv) is older: this pin upgrades it.
-pip==26.2.0

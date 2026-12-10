@@ -644,7 +644,7 @@ def test_broker_listens_on_each_address(in_tmp: Path) -> None:
         await agent.start()
         await docker.start()
         conf = dataclasses.replace(settings_for(agent, tls), hosts=("127.0.0.1", "127.0.0.2"))
-        broker = Broker(conf, fake_secrets(tls), server_context(tls.cert, tls.key_pem, in_tmp))
+        broker = Broker(conf, fake_secrets(), server_context(tls.cert, tls.key_pem, in_tmp))
         port = await broker.start()
         try:
             for address in ("127.0.0.1", "127.0.0.2"):
@@ -667,7 +667,7 @@ def test_sigterm_stops_the_broker(in_tmp: Path) -> None:
         docker = FakeDocker("docker.sock")
         await agent.start()
         await docker.start()
-        broker = Broker(settings_for(agent, tls), fake_secrets(tls), server_context(tls.cert, tls.key_pem, in_tmp))
+        broker = Broker(settings_for(agent, tls), fake_secrets(), server_context(tls.cert, tls.key_pem, in_tmp))
         task = asyncio.create_task(broker.run())
         await until(lambda: broker.port is not None and agent.open_agent_streams == 1)
         os.kill(os.getpid(), signal.SIGTERM)

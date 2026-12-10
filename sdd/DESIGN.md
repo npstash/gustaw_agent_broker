@@ -22,7 +22,7 @@ The Agent Broker gives one API for several coding agents. A client selects an ag
 
 ## 3. System context (C4 level 1)
 
-System boundary: the broker service, its client library and the agent API contract. The agents, hostops, vaultkeeper, Docker and the vault are outside.
+System boundary: the broker service, its client library and the agent API contract. The agents, hostops, the credential daemon, Docker and the vault are outside.
 
 ```mermaid
 flowchart TD
@@ -33,18 +33,17 @@ flowchart TD
     B -->|start, stop, restart, inspect, events; Unix socket| H[hostops<br/><i>external system, project gustaw_vaultkeeper</i>]
     H --> D[Docker engine<br/><i>external system</i>]
     B -.->|host without hostops: Docker socket| D
-    B -->|gets secrets, Unix socket| K[vaultkeeper<br/><i>external system, project gustaw_vaultkeeper</i>]
+    B -->|gets secrets with maya-auth, Unix socket| K[Credential daemon<br/><i>external system, maya-auth-vaultkeeper-daemon</i>]
     K -->|reads secrets| V[(Vault of the broker<br/><i>vault</i>)]
-    B -.->|host without vaultkeeper: reads secrets| V
 ```
 
 - **Client:** a program that sends commands to an agent and reads the events. It uses the client library.
 - **Claude server:** the agent for Claude Code. It implements the agent API of this project.
 - **OpenCode:** an agent with its own API. The broker has an adapter for it.
 - **hostops:** the host operation service of the host. It inspects, starts, stops and restarts the granted containers and sends their events (HOSTOPS_SOCKET, section 6.2.2).
-- **vaultkeeper:** the credential service of the host. It gives the granted secrets of the vault through the socket VAULTKEEPER (section 8.4).
+- **Credential daemon:** the credential daemon of maya-auth on the host. It gives the secrets of the granted vault through the socket CREDENTIAL_SOCKET (section 8.4).
 - **Docker engine:** runs the agent containers.
-- **Vault of the broker:** holds the secrets of the broker (section 8.4). A host without vaultkeeper mounts it.
+- **Vault of the broker:** holds the secrets of the broker (section 8.4). The container never mounts it.
 
 ## 4. Containers (C4 level 2)
 
@@ -52,7 +51,7 @@ flowchart TD
 flowchart TD
     C[Client program] --> L
     subgraph S[Agent Broker project]
-        L[Client library<br/><i>Python package</i>] -->|JSON and SSE, HTTPS| B[Broker service<br/><i>Python, aiohttp, Docker container</i>]
+        L[Client library<br/><i>Python wheel</i>] -->|JSON and SSE, HTTPS| B[Broker service<br/><i>Python, aiohttp, Docker container</i>]
         SC[Agent API contract<br/><i>JSON Schema file</i>]
         CT[certtool<br/><i>Python, command line</i>]
     end
@@ -64,9 +63,9 @@ flowchart TD
 ```
 
 - **Broker service:** the HTTPS API, the routing to the agents, the event streams and the container control.
-- **Client library:** the broker client and the session client. Each client project uses it from the submodule of this project.
+- **Client library:** the broker client, the session client, the message schema and the contract suite. Each client project installs the wheel `gustaw-agent-broker-client` of a release (section 9).
 - **Agent API contract:** `messages.schema.json` (section 8.2) and the operations of section 6.1.2. An agent that implements it needs no adapter.
-- **certtool:** makes the key pair of the broker. It writes the key to the vault.
+- **certtool:** a command of the broker service. It makes the key pair of the broker. It writes the key to a file and prints the `auth` command that puts it into the vault.
 
 ## 5. Components (C4 level 3)
 
@@ -274,10 +273,9 @@ Rules for an agent:
 
 | Operation | Description |
 | --- | --- |
-| `run.sh cert` | Makes a new key pair with the names of CERT_NAMES. Writes the certificate to `tls/server.crt` and the key to the vault. |
+| `run.sh cert` | Component broker_service. Makes a new key pair with the names of CERT_NAMES. Writes the certificate to `tls/server.crt`, and the key to `key.pem` beside it with the mode 600. Stops if `key.pem` exists. Prints `auth --vault <vault> set-system <entry> --secret-file <key>=<path of key.pem>`, and that the user must delete `key.pem` afterwards. |
 | `run.sh test` | Installs the test dependencies in a venv and runs the tests. |
-| `update.sh [--dry-run] [--no-up] [--pull] [--purge] [--override FILE]` | Host: pulls the current branch, builds the image, runs `prepare.sh` and runs `docker compose up -d`. `--dry-run` prints the steps and changes nothing. `--no-up` skips the start. `--purge` removes each image `gustaw_agent_broker:<commit>` of an earlier build after the build; without it, no image is removed. |
-| `prepare.sh [--dry-run] [--override FILE]` | Host: makes the configuration folder and the deploy folder with `compose.yaml` and `.env`. With `--override FILE`: the override, the folders of the vault, the service user and the grants files. Without hostops grants: `compose.docker-socket.yaml` (section 9). |
+| `prepare.sh [--dry-run] [--override FILE]` | Host, in the deploy bundle: makes the configuration folder and the deploy folder with `compose.yaml` and `.env`. With `--override FILE`: the override, the service user and the grants files. Without hostops grants: `compose.docker-socket.yaml` (section 9). |
 
 ### 6.2 Component interfaces
 
@@ -415,7 +413,7 @@ sequenceDiagram
 
 ### 8.2 Message schemas
 
-`messages.schema.json` in this repository is the contract (JSON Schema, draft 2020-12). It comes from the schema of the earlier API of the Claude server. Each client and each agent reads this file from the submodule. No project keeps a copy.
+`messages.schema.json` in this repository is the contract (JSON Schema, draft 2020-12). It comes from the schema of the earlier API of the Claude server. It is package data of the client wheel. Each client and each agent reads it from the installed package with `importlib.resources`, never by a path of a repository. No project keeps a copy.
 
 Changes against the schema of the earlier API of the Claude server:
 
@@ -461,15 +459,15 @@ Changes against the schema of the earlier API of the Claude server:
 | `docker.socket` | DOCKER_SOCKET, if HOSTOPS_SOCKET is empty |
 | `language.languages`, `language.threshold`, `language.min_words` | LANGUAGES, LANGUAGE_THRESHOLD, LANGUAGE_MIN_WORDS |
 | `cert.file` | The certificate file |
-| `credentials.vault`, `credentials.vaultkeeper`, `credentials.secrets` | VAULT, VAULTKEEPER, and the key and the environment variable of each secret. The local file gives the vault entry of each secret |
+| `credentials.vault`, `credentials.socket`, `credentials.secrets` | VAULT, CREDENTIAL_SOCKET, and the vault entry, the key and the environment variable of each secret. The local file gives the vault entry of each secret |
 
 The client library reads no key of this file. RECONNECT_INTERVAL (5 s), AGENT_CONTROL_TIMEOUT (60 s) and its own STREAM_QUEUE_LIMIT (100) are values of the client library (section 12).
 
-`config/config.yaml` of the component client holds the defaults of `cert.file`, `cert.names` (CERT_NAMES) and `cert.validity_years` (CERT_VALIDITY). certtool reads it. The file of `run.sh cert --config FILE` replaces the values of a host. Keep it in the deployment project of the host.
+`config/certtool.yaml` of the component broker_service holds the defaults of `cert.file`, `cert.names` (CERT_NAMES) and `cert.validity_years` (CERT_VALIDITY). certtool reads it. The file of `run.sh cert --config FILE` replaces the values of a host. Keep it in the deployment project of the host.
 
 The file holds all settings of the two supported agents, `claude` and `opencode`. A local file (`local.yaml` of `${XDG_CONFIG_HOME:-$HOME/.config}/gustaw_agent_broker/`) can change each value of these agents, also `enabled`. It cannot add another agent.
 
-A local file can add a field to a value with a validator, e.g. the vault entry of a secret reference. The validator then checks the merged value. The project names no vault entry: the local file of the host gives each one. The file of `run.sh cert --config FILE` gives the vault entry of the TLS key.
+The service parses the `credentials` section into typed values at the start. The vault entry of each secret is empty in the project: the local file of the host gives each one. A vault with an empty entry of a start secret stops the start. A local file of certtool can add a field to a value with a validator: the file of `run.sh cert --config FILE` gives the vault entry of the TLS key.
 
 
 Default agents:
@@ -481,12 +479,12 @@ Default agents:
 
 ### 8.4 Secrets
 
-The broker service gets its secrets with `secrets_proxy`, a copy of the reference code of maya-agent-kit. The source is selected one time, at the start:
+The broker service gets its secrets from the credential store of maya-auth (wheel 0.0.2, pinned by URL). At the start, it makes the store with the preset `CredentialStoreFactory.default(socket=CREDENTIAL_SOCKET)` and preloads each start secret:
 
-- VAULT and VAULTKEEPER are set: each secret comes from the daemon vaultkeeper of the host, through its socket. A missing or refused secret stops the start. There is no fallback.
-- VAULT is set and VAULTKEEPER is empty: each secret comes from the vault. There is no fallback.
-- VAULT is empty: each secret comes from its environment variable, or from the file of `<variable>_FILE`.
-  The service removes these variables from its environment.
+- VAULT is set: the store reads each secret by the vault, the vault entry and the key. The sources are the credential daemon at CREDENTIAL_SOCKET, then the environment variable of the secret. A missing secret stops the start.
+- VAULT is empty: the store reads each secret only from its environment variable, or from the file of `<variable>_FILE`.
+
+The preload removes the variables from the environment of the service. Later reads give the preloaded values.
 
 | Secret | Vault key | Environment variable | Used by |
 | --- | --- | --- | --- |
@@ -495,43 +493,40 @@ The broker service gets its secrets with `secrets_proxy`, a copy of the referenc
 | OpenCode password | `password` | `GUSTAW_AGENT_BROKER_OPENCODE_PASSWORD` | Provider `opencode` |
 
 - The project names no vault entry. The local file of the host gives the vault entry of each secret (section 8.3).
-- The service opens only the secrets of the start: the OpenCode password only if an agent with the provider `opencode` is enabled.
-- A host with vaultkeeper mounts `/run/gustaw` read-only with `compose.override.yaml`. Its grants file `vaultkeeper-grants.override.yaml` grants each vault entry. The container has no vault and no vault tool.
-- `certtool` makes the TLS key directly in this vault.
+- The service preloads only the secrets of the start: the OpenCode password only if an agent with the provider `opencode` is enabled.
+- A host with the credential daemon mounts `/run/gustaw` read-only with `compose.override.yaml`. Its grants file `maya-auth-vaultkeeper-daemon-grants.override.yaml` grants the whole vault: `secrets.get: [{vault: <vault>}]`. The container has no vault and no vault tool.
+- `certtool` writes the TLS key to `key.pem`. The user puts it into this vault with the printed `auth` command, then deletes the file.
 - A client project keeps its own copy of the API login in its own vault.
 
 ## 9. Deployment
 
 - The target environment: Ubuntu Server 26.04 LTS, Docker Engine with the rootful daemon.
 - The broker runs as one Docker container on the target host, with the host network.
-- The image `gustaw_agent_broker:<commit>` and `gustaw_agent_broker:latest` is built from `ubuntu:26.04` with Python 3.14 in a venv. It holds the committed code of the project (both components) in `/opt/gustaw_agent_broker`. It holds no secret, no vault and no part of maya-agent-kit.
-- The `Dockerfile` names the base image by tag in `BASE_IMAGE`. `update.sh` pulls the tag and builds from its digest. The label `gustaw.base.image` of the image holds the tag with the digest. Each build upgrades the apt packages from the live Ubuntu archive. The image of the last build stays as `gustaw_agent_broker:previous` for a rollback.
-- A host with vaultkeeper and hostops mounts `/run/gustaw` read-only at `/run/gustaw` with `compose.override.yaml`. The container then has no vault, no vault tool and no Docker socket.
-- A host with a vault and without vaultkeeper mounts the vault at `/opt/<vault>` and the vault tool at `/opt/maya/tools/auth` with `compose.override.yaml`. The paths of `dependencies.txt` (`../vault-gustaw_agent_broker`, `../maya`) find them.
+- The tag `gustaw_agent_broker-vX.Y.Z` runs [release-image.yml](../.github/workflows/release-image.yml). It runs the tests of each component, then builds the image `ghcr.io/npstash/gustaw_agent_broker:X.Y.Z` and `:latest` from the files of the tag, and pushes both with the token of the repository. The tag version must be the version of `components/broker_service/pyproject.toml`.
+- The image is built from `ubuntu:26.04` with Python 3.14 in a venv. It holds the files of the repository (both components) in `/opt/gustaw_agent_broker`. It installs maya-auth only as its release wheel. It holds no secret and no vault.
+- The `Dockerfile` names the base image by tag in `BASE_IMAGE`. The release workflow pulls the tag and builds from its digest. The label `gustaw.base.image` of the image holds the tag with the digest. Each build upgrades the apt packages from the live Ubuntu archive.
+- The release has the deploy bundle `gustaw_agent_broker-deploy-X.Y.Z.tar.gz` and `SHA256SUMS`. The bundle holds `compose.yaml` with the image of its version, `compose.docker-socket.yaml`, `prepare.sh`, `local.example.yaml` and `gustaw_agent_broker.env.example`. `deploy.sh` of the deployment project of the host downloads it, checks `SHA256SUMS` and runs `prepare.sh`. The deployment project keeps the version for a rollback.
+- A host with the credential daemon and hostops mounts `/run/gustaw` read-only at `/run/gustaw` with `compose.override.yaml`. The container then has no vault, no vault tool and no Docker socket.
 - The container runs as the service user of the host, if the host names one: `SERVICE_USER` of `config/service.env` beside the override file. Else it runs as the user of `prepare.sh`. `prepare.sh` gives the UID and the GID (`HOST_UID`, `HOST_GID`). The process never runs as root.
-- The container has a read-only rootfs and `no-new-privileges`. hostops and vaultkeeper refuse a caller without them. HOME is the `tmpfs` `/home/gustaw_agent_broker` of the process user. It holds the scratch folder of the TLS key. `/tmp` is a `tmpfs` of the process user too.
+- The container has a read-only rootfs and `no-new-privileges`. hostops and the credential daemon refuse a caller without them. HOME is the `tmpfs` `/home/gustaw_agent_broker` of the process user. It holds the scratch folder of the TLS key. `/tmp` is a `tmpfs` of the process user too.
 - Container control: a host with hostops gives `hostops-grants.override.yaml` beside the override file, and HOSTOPS_SOCKET in `local.yaml`. Then the container gets no Docker socket and no group of it. A `hostops-grants.yaml` of the project does not select hostops: the grants are host values. A host without `hostops-grants.override.yaml` gets `compose.docker-socket.yaml`: `prepare.sh` copies it into the deploy folder and adds it to `COMPOSE_FILE` of `.env`. It mounts the Docker socket and adds its group (`group_add`, variable `DOCKER_GID`).
-- The project has its own clone on the host, with the dependencies next to it or inside it. `update.sh` works on the repository that it is in:
-  1. It checks that HEAD is on a branch and that the clone has no local changes. It pulls the current branch with `git pull --ff-only`. It does not switch the branch, so the clone can stay on a release branch.
-  2. It builds the image from the committed code (`git archive` of the project), with the commit ID, date and subject as build arguments.
-  3. It runs `prepare.sh`: the configuration folder, the deploy folder `${HOME}/containers/gustaw_agent_broker/` with `compose.yaml` and `.env`. With `--override FILE`, `prepare.sh` finds the vault and the vault tool with the lookup of the rule submodule-dependencies, reads the service user, and copies the grants files: `hostops-grants.yaml` and `vaultkeeper-grants.yaml` of the project, and each `.override.yaml` of the folder of FILE, mode 644. It replaces each `${NAME}` with its value in `.env`. The project has no grants file.
-  4. It runs `docker compose up -d` in the deploy folder: the container is made again from the new image. `--no-up` skips this step.
-- A restart of the container does not update the code.
+- `prepare.sh` makes the configuration folder and the deploy folder `${HOME}/containers/gustaw_agent_broker/` with `compose.yaml` and `.env`. With `--override FILE`, it copies FILE as `compose.override.yaml`, reads the service user, and copies the grants files: `hostops-grants.yaml` and `maya-auth-vaultkeeper-daemon-grants.yaml` of the project, and each `.override.yaml` of the folder of FILE, mode 644. It replaces each `${NAME}` with its value in `.env`. The project has no grants file.
+- A restart of the container does not update the code. A new release and `deploy.sh` do.
 - `compose.yaml` of this project defines the container `gustaw_agent_broker`, with the host network and the restart policy `unless-stopped`. It holds no value of a host.
-- Mounts: the configuration folder of the process user `${HOST_CONFIG_HOME}/gustaw_agent_broker/`, read-only, at `~/.config/gustaw_agent_broker/` of the container, for the optional `local.yaml`, the certificate and the secrets. `compose.override.yaml` of a host adds `/run/gustaw`, read-only, or the vault, read-write (the vault tool writes its access log), and the vault tool, read-only. Without hostops, `compose.docker-socket.yaml` adds the Docker socket.
+- Mounts: the configuration folder of the process user `${HOST_CONFIG_HOME}/gustaw_agent_broker/`, read-only, at `~/.config/gustaw_agent_broker/` of the container, for the optional `local.yaml`, the certificate and the secrets. `compose.override.yaml` of a host adds `/run/gustaw`, read-only. Without hostops, `compose.docker-socket.yaml` adds the Docker socket.
 - The secrets without a vault come from `gustaw_agent_broker.env` of the configuration folder (`env_file`, optional).
 - `prepare.sh` writes the variables of the compose files into `.env` of the deploy folder. The operator values are in `config.env` of the configuration folder: GUSTAW_AGENT_BROKER_DOCKER_SOCKET, only without hostops. A variable of the environment replaces a value of `config.env`.
-- With a vault and without vaultkeeper, the clone key of the host clone must open the vault without a terminal.
 - The certificate is self-signed: ECDSA P-256, valid CERT_VALIDITY (10 years), names CERT_NAMES. This repository holds no certificate. The deployment project of the host keeps it and deploys it as `server.crt` into the configuration folder (`cert.file`). Each client gives the file of its host.
 
 | Dependency | Container | Use |
 | --- | --- | --- |
 | Python 3.14, aiohttp | Broker service, client library | HTTP server, HTTP client, SSE |
+| jsonschema | Client library | The check of each message against the schema |
 | hostops (gustaw_vaultkeeper) | Broker service on a host with hostops | Container control: `list-containers`, `control-container`, `watch-containers` |
 | Docker Engine API | Broker service on a host without hostops | Container control: direct HTTP calls on the Docker socket with aiohttp, no Docker library |
-| vaultkeeper (gustaw_vaultkeeper) | Broker service on a host with vaultkeeper | Secrets: `get` |
+| maya-auth (wheel 0.0.2) | Broker service | Secrets: the credential store, through the credential daemon or the environment |
+| maya-auth-vaultkeeper-daemon | Broker service with a vault | Secrets of the granted vault, through CREDENTIAL_SOCKET |
 | lingua-language-detector | Broker service | Language of the replies of each agent |
-| maya-agent-kit (vault tool) | Broker service with a vault and without vaultkeeper, certtool | Secrets |
 
 ## 10. Architecture decisions
 
@@ -539,7 +534,6 @@ The decisions are in [ADL.md](ADL.md). This project has no ADR.
 
 ## 11. Open issues
 
-- `update.sh` pulls the project. `prepare.sh --override` only finds the vault and the vault tool. A newer project can need a newer vault tool. The owner pulls the dependencies by hand. Open: `update.sh` pulls them too, or they become submodules of the project ([#3](https://github.com/npstash/gustaw_agent_broker/issues/3)).
 - Not verified: the answers of `POST /api/shell` and `GET /api/shell/{id}` of OpenCode 2.4.2 have the ID in `data.id` and the end in `data.status`, `data.state` or `data.exitCode`. If not, the provider waits FOLDER_WAIT (5 s) or until the folder exists ([#5](https://github.com/npstash/gustaw_agent_broker/issues/5)).
 - Not verified on the target host: Docker Compose reads `COMPOSE_FILE` of `.env` of the deploy folder with `--project-directory`. Only a host without hostops uses it ([#6](https://github.com/npstash/gustaw_agent_broker/issues/6)).
 - **MISSING:** the configuration values of OpenCode that `GET` and `PUT /agents/opencode/config` give ([#4](https://github.com/npstash/gustaw_agent_broker/issues/4)).
@@ -547,7 +541,6 @@ The decisions are in [ADL.md](ADL.md). This project has no ADR.
 - Not verified: the working directory of the OpenCode container on the target host is its workspace folder ([#8](https://github.com/npstash/gustaw_agent_broker/issues/8)).
 - The session log route of OpenCode is marked experimental.
 - Not verified: the broker with a real agent behind it. The build, the start, the login, the certificate and the event stream are verified in the target environment ([#9](https://github.com/npstash/gustaw_agent_broker/issues/9)).
-- The clone key of the host must be a plain file that the user of the container can read, because the container has no OS keyring. Verified in the target environment with such a key. Not verified: a key that the OS keyring protects ([#10](https://github.com/npstash/gustaw_agent_broker/issues/10)).
 
 ## 12. Default values
 
@@ -568,8 +561,8 @@ The decisions are in [ADL.md](ADL.md). This project has no ADR.
 | DOCKER_SOCKET | `/var/run/docker.sock` | — | `docker.socket` | Path of the Docker socket. Used only if HOSTOPS_SOCKET is empty |
 | HOSTOPS_SOCKET | empty | — | `docker.hostops` | The socket of hostops, e.g. `/run/gustaw/hostops.sock`. Empty: the Docker socket |
 | HOSTOPS_LINE_MAX | 16 | MiB | — | Maximum of one answer line of hostops |
-| VAULT | empty | — | `credentials.vault` | The name of the vault, e.g. `vault-gustaw_agent_broker`. `dependencies.txt` gives its folder. Empty: the secrets come from the environment |
-| VAULTKEEPER | empty | — | `credentials.vaultkeeper` | The socket of the daemon vaultkeeper, e.g. `/run/gustaw/vaultkeeper.sock`. With VAULT: the secrets come from vaultkeeper. Empty: no vaultkeeper |
+| VAULT | empty | — | `credentials.vault` | The name of the vault, e.g. `vault-gustaw_agent_broker`. Empty: the secrets come from the environment |
+| CREDENTIAL_SOCKET | empty | — | `credentials.socket` | The socket of the credential daemon, e.g. `/run/gustaw/maya-auth-vaultkeeper-daemon.sock`. Empty: no credential daemon, or the socket of `AUTH_TRANSPORT_SOCKET` |
 | FOLDER_WAIT | 5 | s | — | The provider `opencode`: maximum wait for a new workspace folder |
 | FOLDER_POLL | 0.1 | s | — | The provider `opencode`: interval of the checks of a new workspace folder |
 | MODEL_WAIT | 30 | s | — | The provider `opencode`: maximum wait for a requested model that OpenCode does not list |
@@ -578,8 +571,8 @@ The decisions are in [ADL.md](ADL.md). This project has no ADR.
 | LANGUAGES | `en`, `pl` | — | `language.languages` | Languages of the detection of the replies; the first is the language of a new session |
 | LANGUAGE_THRESHOLD | 0.70 | — | `language.threshold` | Minimum confidence to change the language |
 | LANGUAGE_MIN_WORDS | 4 | words | `language.min_words` | A shorter reply keeps the current language of the session |
-| CERT_NAMES | `localhost`, `127.0.0.1`, and the names and addresses of the target host | — | `cert.names` (component client) | Names in the certificate |
-| CERT_VALIDITY | 10 | years | `cert.validity_years` (component client) | Validity of the certificate |
+| CERT_NAMES | `localhost`, `127.0.0.1`, and the names and addresses of the target host | — | `cert.names` (certtool) | Names in the certificate |
+| CERT_VALIDITY | 10 | years | `cert.validity_years` (certtool) | Validity of the certificate |
 | DEFAULT_MODEL | each agent defines it | — | — | Model in `ModelList`: the starting value of a client |
 | OPENCODE_WORKSPACE_ROOT | `/home/opencode/workspace` | — | `agents.<name>.workspace_root` | The folder of the workspaces in the container of OpenCode |
 | DEFAULT_EFFORT | each agent defines it; `auto` for the provider `opencode` | — | — | Effort of a new session that gives none |

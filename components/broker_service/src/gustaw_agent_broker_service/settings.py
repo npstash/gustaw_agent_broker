@@ -7,13 +7,16 @@ so it cannot add an agent. A relative path of ``cert.file`` starts at the config
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+from enum import StrEnum
 from pathlib import Path
 
 from gustaw_agent_broker_client import RECONNECT_INTERVAL_S
-from gustaw_agent_broker_client import config as cfg
-from gustaw_agent_broker_client.jsontypes import JsonObject, JsonValue
-from gustaw_agent_broker_client.vault import resolve_path
+from gustaw_agent_broker_client.jsontypes import JsonValue
+
+from . import config as cfg
+from .config import resolve_path
 
 PROJECT = Path(__file__).resolve().parents[2]
 CONFIG_FILE = PROJECT / "config" / "config.yaml"
@@ -34,16 +37,25 @@ LOCAL_CONFIG = CONFIG_FOLDER / "local.yaml"
 TLS_SCRATCH = xdg_folder("XDG_RUNTIME_DIR", ".cache") / "tls"
 
 PROVIDERS = ("agent_api", "opencode")
-SECRET_NAMES = ("tls_private_key", "api_username", "api_password", "opencode_password")
-# The secrets that the service opens at start. The password of OpenCode only if an agent with the provider opencode
+
+
+class SecretName(StrEnum):
+    """The secrets of the service: the keys of ``credentials.secrets``."""
+    TLS_PRIVATE_KEY = "tls_private_key"
+    API_USERNAME = "api_username"
+    API_PASSWORD = "api_password"
+    OPENCODE_PASSWORD = "opencode_password"
+
+
+# The secrets that the service reads at start. The password of OpenCode only if an agent with the provider opencode
 # is enabled (start_secrets).
-START_SECRETS = ["tls_private_key", "api_username", "api_password"]
+START_SECRETS = (SecretName.TLS_PRIVATE_KEY, SecretName.API_USERNAME, SecretName.API_PASSWORD)
 
 
-def start_secrets(conf: Settings) -> list[str]:
+def start_secrets(agents: tuple[AgentSettings, ...]) -> list[SecretName]:
     names = list(START_SECRETS)
-    if any(agent.enabled and agent.provider == "opencode" for agent in conf.agents):
-        names.append("opencode_password")
+    if any(agent.enabled and agent.provider == "opencode" for agent in agents):
+        names.append(SecretName.OPENCODE_PASSWORD)
     return names
 
 # The timeouts of the broker:
@@ -111,9 +123,27 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "language.min_words": cfg.number_range(1, 100),
     "cert.file": _text,
     "credentials.vault": lambda value: None,
-    "credentials.vaultkeeper": _socket_path,
-    **{f"credentials.secrets.{name}": cfg.secret_ref for name in SECRET_NAMES},
+    "credentials.socket": _socket_path,
 }
+
+
+@dataclass(frozen=True)
+class SecretRef:
+    """One secret of ``credentials.secrets``: the system and the key in the vault, and the environment variable."""
+    entry: str
+    key: str
+    env: str
+
+
+@dataclass(frozen=True)
+class Credentials:
+    """The ``credentials`` section. An empty ``vault``: the secrets come from the environment only.
+
+    An empty ``socket``: the credential store uses no credential daemon, or AUTH_TRANSPORT_SOCKET.
+    """
+    vault: str = ""
+    socket: str = ""
+    secrets: Mapping[SecretName, SecretRef] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -147,20 +177,28 @@ class Settings:
     language_threshold: float = 0.70
     language_min_words: int = 4
     reply_replay: float = 600.0
+    credentials: Credentials = field(default_factory=Credentials)
 
 
-def credentials(conf: cfg.ConfigFile, names: list[str]) -> JsonObject:
-    """The ``credentials`` section for ``secrets_proxy.open_secrets``, with only the secrets of ``names``.
+def secret_ref(conf: cfg.ConfigFile, name: SecretName, vault: str) -> SecretRef:
+    """The secret ``name`` of ``credentials.secrets``. With a vault, the vault entry must not be empty."""
+    key = f"credentials.secrets.{name}"
+    try:
+        fields = conf.get_str_map(key)
+    except KeyError:
+        raise cfg.ConfigError(f"{key} is missing") from None
+    if set(fields) != {"entry", "key", "env"} or not fields["key"] or not fields["env"]:
+        raise cfg.ConfigError(f"{key} must be {{entry: <vault entry>, key: <secret key>, env: <variable>}}")
+    if vault and not fields["entry"]:
+        raise cfg.ConfigError(f"{key}.entry: give the vault entry of the secret")
+    return SecretRef(entry=fields["entry"], key=fields["key"], env=fields["env"])
 
-    An empty ``vaultkeeper`` means no vaultkeeper: the section then has no such key.
-    """
-    section = conf.section("credentials")
-    if section.get("vaultkeeper") == "":
-        del section["vaultkeeper"]
-    refs = section.get("secrets")
-    if isinstance(refs, dict):
-        section["secrets"] = {name: ref for name, ref in refs.items() if name in names}
-    return section
+
+def credentials(conf: cfg.ConfigFile, names: list[SecretName]) -> Credentials:
+    """The ``credentials`` section with only the secrets of ``names``."""
+    vault = conf.get_str("credentials.vault")
+    return Credentials(vault=vault, socket=conf.get_str("credentials.socket"),
+                       secrets={name: secret_ref(conf, name, vault) for name in names})
 
 
 def load(path: Path = CONFIG_FILE, local_path: Path | None = LOCAL_CONFIG) -> cfg.ConfigFile:
@@ -179,6 +217,7 @@ def from_config(conf: cfg.ConfigFile) -> Settings:
                                     workspace_root=root if isinstance(root, str) else ""))
     return Settings(
         agents=tuple(agents),
+        credentials=credentials(conf, start_secrets(tuple(agents))),
         hosts=hosts(conf.get("server.host")),
         port=conf.get_int("server.port"),
         heartbeat_interval=conf.get_float("streams.heartbeat_interval_s"),
