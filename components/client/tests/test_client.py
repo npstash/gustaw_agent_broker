@@ -14,12 +14,12 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from pathlib import Path
 
 import pytest
-from fake_broker import PASSWORD, USERNAME, FakeBroker, Request, TlsFiles, make_tls_files
 
 import gustaw_agent_broker_client as abc_
 from gustaw_agent_broker_client import messages, models, sse
 from gustaw_agent_broker_client import stream as stream_module
 from gustaw_agent_broker_client.jsontypes import JsonObject, JsonValue
+from gustaw_agent_broker_client.testing import PASSWORD, USERNAME, FakeBroker, Request, TlsFiles, make_tls_files
 
 HEARTBEAT = 0.4      # only for the tests of the heartbeat timeout
 NO_TIMEOUT = 30.0    # the heartbeat timeout of each other test: a slow machine causes no reconnect

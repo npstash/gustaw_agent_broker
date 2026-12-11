@@ -1,5 +1,5 @@
 -r requirements.txt
+# The extra testing: the dependencies of the verified fake of the broker API.
+-e .[testing]
 pytest==9.1.1
-# The key pair of the fake broker.
-cryptography==50.0.2
 mypy>=1.10,<2

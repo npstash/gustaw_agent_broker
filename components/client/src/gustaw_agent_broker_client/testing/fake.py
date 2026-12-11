@@ -1,8 +1,8 @@
-"""A fake broker for the tests of the client library: the broker API.
+"""The verified fake of the broker API, for the tests of the client library and of each client.
 
-It implements only what the tests need. It runs on 127.0.0.1 with TLS. The certificate has the
-kind of the certificate of the broker and stays in a temporary folder of pytest. The private key
-is a test key, not a secret.
+It runs on 127.0.0.1 with TLS. The certificate has the kind of the certificate of the broker. The
+caller gives its folder. The private key is a test key, not a secret. The contract suite of the
+broker API runs against this fake.
 """
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import ipaddress
 import socket
 import ssl
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -23,8 +24,8 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
-from gustaw_agent_broker_client import messages, sse
-from gustaw_agent_broker_client.jsontypes import JsonObject, JsonValue
+from .. import messages, sse
+from ..jsontypes import JsonObject, JsonValue
 
 USERNAME = "broker-user"
 PASSWORD = "broker-test-password"
@@ -112,6 +113,8 @@ class FakeBroker:
     heartbeat_interval: float | None = None
     # A wait before each answer that is not a stream, in seconds.
     delay: float = 0
+    # Called with the session ID and the body of each accepted command, e.g. to play the events of an agent.
+    on_command: Callable[[str, JsonObject], None] | None = None
     stream_connects: dict[str, int] = field(default_factory=lambda: defaultdict(int))
     broker_connects: int = 0
     _streams: dict[str, list[asyncio.Queue[bytes]]] = field(default_factory=lambda: defaultdict(list))
@@ -333,6 +336,8 @@ class FakeBroker:
             return error(409, "busy", "a command runs")
         session["state"] = "working"
         self.push(str(session["id"]), "state", {"agent": session["agent"], "session": session["id"], "state": "working"})
+        if self.on_command is not None:
+            self.on_command(str(session["id"]), body)
         return web.json_response(messages.validate("CommandAccepted", {"id": body["id"], "status": "accepted"}),
                                  status=202)
 

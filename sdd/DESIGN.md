@@ -62,7 +62,7 @@ flowchart TD
 ```
 
 - **Broker service:** the HTTPS API, the routing to the agents, the event streams and the container control. Folder `components/broker_service`, package `gustaw_agent_broker_service`.
-- **Client library:** the broker client, the session client, the message schema and the contract suite. Folder `components/client`, package `gustaw_agent_broker_client`, wheel `gustaw-agent-broker-client`. Its only dependencies are aiohttp and jsonschema. Each client project installs the wheel of a release (section 9).
+- **Client library:** the broker client, the session client, the message schema, the contract suites and the verified fake of the broker API. Folder `components/client`, package `gustaw_agent_broker_client`, wheel `gustaw-agent-broker-client`. Its only dependencies are aiohttp and jsonschema. The extra `testing` adds cryptography for the verified fake. Each client project installs the wheel of a release (section 9).
 - **Agent API contract:** `messages.schema.json` (section 8.2) and the operations of section 6.1.2. An agent that implements it needs no adapter.
 - **certtool:** a command of the broker service (section 6.1.4). It makes the key pair of the broker. It writes the key to a file and prints the `auth` command that puts it into the vault.
 
@@ -221,6 +221,12 @@ A stream of a `stopped` session gets `state` `stopped` and starts nothing.
 - The current language stays in memory. A restart of the broker or the deletion of the session resets it.
 
 **Heartbeat.** The broker writes an SSE comment line on each stream after HEARTBEAT_INTERVAL (15 s) with no data. A client that gets no data for HEARTBEAT_TIMEOUT (45 s) closes the connection and connects again. If a heartbeat write fails, the broker closes the upstream stream of that client.
+
+**Test doubles.** The package `gustaw_agent_broker_client.testing` of the wheel has the verified fake of this API (`FakeBroker`) and its contract suite (`run_broker_contract`). Install it with the extra `testing`, e.g. `gustaw-agent-broker-client[testing]`.
+
+- The fake runs on 127.0.0.1 with TLS. `make_tls_files` makes its key pair, of the kind of the certificate of the broker. The key is a test key.
+- A client uses the fake in its unit tests. A test sets the state of the fake, sends events on its streams and reads the requests that it got. `on_command` gets each accepted command, e.g. to play the events of an agent.
+- The tests of the client library run the contract suite against the fake. The tests of the broker service run it against the broker.
 
 #### 6.1.2 Agent API
 
@@ -534,6 +540,7 @@ The broker service gets its secrets from the credential store of maya-auth (whee
 | --- | --- | --- |
 | Python 3.14, aiohttp | Broker service, client library | HTTP server, HTTP client, SSE |
 | jsonschema | Client library | The check of each message against the schema |
+| cryptography | Client library, extra `testing` | The key pair of the verified fake of the broker API |
 | hostops (gustaw_vaultkeeper) | Broker service | Container control: `list-containers`, `control-container`, `watch-containers` |
 | maya-auth (wheel 0.0.3) | Broker service | Secrets: the credential store, through the credential daemon or the environment |
 | maya-auth-vaultkeeper-daemon | Broker service with a vault | Secrets of the granted vault, through CREDENTIAL_SOCKET |
