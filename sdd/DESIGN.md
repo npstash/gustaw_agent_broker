@@ -30,7 +30,7 @@ flowchart TD
     C2[RAG client<br/><i>client, future</i>] -->|commands, events, HTTPS| B
     B -->|agent API, HTTP on 127.0.0.1| A1[Claude server<br/><i>agent</i>]
     B -->|OpenCode API, HTTP on 127.0.0.1| A2[OpenCode<br/><i>agent</i>]
-    B -->|start, stop, restart, inspect, events; Unix socket| H[hostops<br/><i>external system, project gustaw_vaultkeeper</i>]
+    B -->|start, stop, restart, inspect, events; Unix socket| H[hostops<br/><i>external system, project gustaw_hostops</i>]
     H --> D[Docker engine<br/><i>external system</i>]
     B -->|gets secrets with maya-auth, Unix socket| K[Credential daemon<br/><i>external system, maya-auth-vaultkeeper-daemon</i>]
     K -->|reads secrets| V[(Vault of the broker<br/><i>vault</i>)]
@@ -364,18 +364,19 @@ The provider `opencode` implements the operations of section 6.1.1 with the HTTP
 
 #### 6.2.2 Container control
 
-The container control sends each operation to hostops (project gustaw_vaultkeeper) at HOSTOPS_SOCKET. The api and the event proxy use it.
+The container control sends each operation to hostops (project gustaw_hostops) at HOSTOPS_SOCKET. The api and the event proxy use it. It uses the asyncio client of the wheel `gustaw-hostops-client` (0.0.1, pinned by URL). The protocol is JSON-RPC 2.0; the OpenRPC document of gustaw_hostops defines it.
 
-| Operation | Request to hostops |
+| Operation | Method of hostops |
 | --- | --- |
-| Inspect | `{"op": "list-containers"}`. The container is the item with exactly `/<name>` in `Names`; its `State` gives the state. No item: `missing`. |
-| Start, stop, restart | `{"op": "control-container", "container": <name>, "action": <action>}` |
-| Lifecycle events | One `{"op": "watch-containers", "containers": [<name>]}` stream for each agent container, merged. Each frame `{"stream": "event", "data": <base64>}` holds one Docker event. The end of one stream ends all. |
+| Inspect | `containers.list`. The container is the item with exactly `/<name>` in `Names`; its `State` gives the state. No item: `missing`. |
+| Start, stop, restart | `containers.control` with the container and the action |
+| Lifecycle events | One `containers.watch` stream for each agent container, merged. Each notification holds one Docker event. The end of one stream ends all. |
 
-- Each request has its own connection: one request line, one answer line. An answer line has a maximum of HOSTOPS_LINE_MAX (16 MiB).
-- The answer `{"ok": false, "error": ...}` gives `503` `agent_unavailable`. After `failed` of a start, stop or restart, the engine inspects the container: a missing container gives `404`.
+- Each request has its own connection. A line of hostops has a maximum of HOSTOPS_LINE_MAX (16 MiB).
+- The client waits DOCKER_INSPECT_TIMEOUT (10 s) for a connection and for `containers.list`, and DOCKER_CONTROL_TIMEOUT (55 s) for `containers.control`. `containers.watch` has no time limit.
+- Each error of the client gives `503` `agent_unavailable`: a refusal (`-32001`), a failure (`-32002`), invalid parameters (`-32602`), a socket that is not reachable, a time limit, or a line that is not valid. After `-32002` of a start, stop or restart, the engine inspects the container: a missing container gives `404`.
 - The container control gives the events `start`, `restart` and `die` (with the exit code) only. hostops removes the command line from each `exec` event.
-- hostops needs a grant entry for each operation and container: `list-containers`, and `watch-containers` and `control-container` for each agent container. The grants are in `hostops-grants.override.yaml` of the deployment project.
+- hostops needs a grant entry for each method and container: `containers.list`, and `containers.watch` and `containers.control` for each agent container. The grants are in `hostops-grants.override.yaml` of the deployment project.
 - hostops identifies the container of the broker by its compose labels. The container needs a read-only rootfs, a user other than root, no GID 0, and `no-new-privileges` (section 9).
 
 ## 7. Key flows
@@ -519,7 +520,7 @@ The broker service gets its secrets from the credential store of maya-auth (whee
 - The broker runs as one Docker container on the target host, with the host network.
 - The tag `gustaw_agent_broker-vX.Y.Z` runs the image release workflow. It runs the tests of each component, then builds the image `ghcr.io/npstash/gustaw_agent_broker:X.Y.Z` and `:latest` from the files of the tag, and pushes both with the token of the repository. The tag version must be the version of `components/broker_service/pyproject.toml`.
 - The tag `gustaw-agent-broker-client-vX.Y.Z` runs the client release workflow. It runs the tests of the client, then publishes a release with the wheel and `SHA256SUMS`. The tag version must be the version of `components/client/pyproject.toml`. A client project installs the wheel of a release, pinned by URL.
-- The image is built from `ubuntu:26.04` with Python 3.14 in a venv. It holds the files of the repository (both components) in `/opt/gustaw_agent_broker`. It installs maya-auth only as its release wheel. It holds no secret and no vault.
+- The image is built from `ubuntu:26.04` with Python 3.14 in a venv. It holds the files of the repository (both components) in `/opt/gustaw_agent_broker`. It installs maya-auth and the client of hostops only as their release wheels. It holds no secret and no vault.
 - The `Dockerfile` names the base image by tag in `BASE_IMAGE`. The release workflow pulls the tag and builds from its digest. The label `gustaw.base.image` of the image holds the tag with the digest. Each build upgrades the apt packages from the live Ubuntu archive.
 - The release has the deploy bundle `gustaw_agent_broker-deploy-X.Y.Z.tar.gz` and `SHA256SUMS`. The bundle holds `compose.yaml` with the image of its version and `prepare.sh`. `deploy.sh` of the deployment project of the host downloads it, checks `SHA256SUMS` and runs `prepare.sh`. The deployment project keeps the version for a rollback.
 - A host mounts `/run/gustaw` read-only at `/run/gustaw` with `compose.override.yaml`: the sockets of hostops and of the credential daemon. The container has no vault, no vault tool and no Docker socket.
@@ -541,7 +542,7 @@ The broker service gets its secrets from the credential store of maya-auth (whee
 | Python 3.14, aiohttp | Broker service, client library | HTTP server, HTTP client, SSE |
 | jsonschema | Client library | The check of each message against the schema |
 | cryptography | Client library, extra `testing` | The key pair of the verified fake of the broker API |
-| hostops (gustaw_vaultkeeper) | Broker service | Container control: `list-containers`, `control-container`, `watch-containers` |
+| hostops (gustaw_hostops), client wheel `gustaw-hostops-client` 0.0.1 | Broker service | Container control: `containers.list`, `containers.control`, `containers.watch` |
 | maya-auth (wheel 0.0.3) | Broker service | Secrets: the credential store, through the credential daemon or the environment |
 | maya-auth-vaultkeeper-daemon | Broker service with a vault | Secrets of the granted vault, through CREDENTIAL_SOCKET |
 | lingua-language-detector | Broker service | Language of the replies of each agent |
@@ -568,6 +569,7 @@ The decisions are in [ADL.md](ADL.md). This project has no ADR.
 | LOG_LEVEL | `INFO` | — | `log.level` | Lowest level of the log lines of the broker: `ERROR`, `WARNING`, `INFO` or `DEBUG` |
 | HEARTBEAT_INTERVAL | 15 | s | `streams.heartbeat_interval_s` | Idle time before a heartbeat line |
 | AGENT_REQUEST_TIMEOUT | 10 | s | — | Wait for an answer of an agent |
+| DOCKER_INSPECT_TIMEOUT | 10 | s | — | Wait for the connection to hostops and for the inspect of a container |
 | DOCKER_CONTROL_TIMEOUT | 55 | s | — | Wait for start, stop and restart of a container |
 | REQUEST_TIMEOUT | 15 | s | — | Wait of the client library for an answer of the broker, except start, stop and restart |
 | HEARTBEAT_TIMEOUT | 45 | s | `streams.heartbeat_timeout_s` | Time with no data after which a client connects again |
@@ -576,7 +578,7 @@ The decisions are in [ADL.md](ADL.md). This project has no ADR.
 | STREAM_QUEUE_LIMIT | 100 | events | `streams.queue_limit` (broker); value of the client library | Waiting events of a stream at which the side that notices it drops the connection |
 | AGENT_CONTROL_TIMEOUT | 60 | s | — (value of the client library) | Wait of the client library for the answer to start, stop and restart of an agent |
 | HOSTOPS_SOCKET | `/run/gustaw/hostops.sock` | — | `docker.hostops` | The socket of hostops |
-| HOSTOPS_LINE_MAX | 16 | MiB | — | Maximum of one answer line of hostops |
+| HOSTOPS_LINE_MAX | 16 | MiB | — | Maximum of one line of hostops |
 | VAULT | empty | — | `credentials.vault` | The name of the vault, e.g. `vault-gustaw_agent_broker`. The local file gives it |
 | CREDENTIAL_SOCKET | empty | — | `credentials.socket` | The socket of the credential daemon, e.g. `/run/gustaw/maya-auth-vaultkeeper-daemon.sock`. Empty: no credential daemon, or the socket of `AUTH_TRANSPORT_SOCKET` |
 | FOLDER_WAIT | 5 | s | — | The provider `opencode`: maximum wait for a new workspace folder |

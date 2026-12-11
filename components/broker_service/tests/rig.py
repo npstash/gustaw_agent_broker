@@ -1,4 +1,4 @@
-"""The test rig: the real broker with TLS, a fake agent, a fake hostops and the fake credential store.
+"""The test rig: the real broker with TLS, a fake agent, the fake hostops client and the fake credential store.
 
 The tests drive the broker with the real client library of the component client. Each test
 runs its own event loop. The intervals are short, so no test sleeps long.
@@ -14,14 +14,16 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import aiohttp
+from docker_host import DockerHost
 from fake_agent import FakeAgent
-from fake_hostops import FakeHostops
+from gustaw_hostops_client.fake import async_fake_hostops
 from maya_auth import CredentialStore, FakeSecret
 from yarl import URL
 
 import gustaw_agent_broker_client as abc_
 from gustaw_agent_broker_service import certtool
 from gustaw_agent_broker_service.app import Broker
+from gustaw_agent_broker_service.hostops import HostopsEngine
 from gustaw_agent_broker_service.settings import AgentSettings, Credentials, SecretName, SecretRef, Settings
 from gustaw_agent_broker_service.tls import server_context
 
@@ -80,7 +82,7 @@ def settings_for(agent: FakeAgent, tls: TlsFiles, *, heartbeat_interval: float =
 class Rig:
     broker: Broker
     agent: FakeAgent
-    hostops: FakeHostops
+    hostops: DockerHost
     tls: TlsFiles
     scratch: Path
 
@@ -111,30 +113,34 @@ class Rig:
                 return response.status, await response.text()
 
 
+def engine(host: DockerHost) -> HostopsEngine:
+    """The container control of the broker on the fake hostops client of ``host``."""
+    client = async_fake_hostops(host=host)
+    return HostopsEngine(lister=client, controller=client)
+
+
 def run(test: Callable[[Rig], Coroutine[object, object, None]], tmp_path: Path, store: CredentialStore, *,
         heartbeat_interval: float = NO_TIMEOUT, queue_limit: int = 100) -> None:
     """Start the fakes and the broker, run the test, stop all. Check that no task stays.
 
-    ``store`` is the credential store of the test process (fixture ``store``). The caller must run in ``tmp_path``
-    (fixture ``in_tmp``): the socket path of hostops is relative.
+    ``store`` is the credential store of the test process (fixture ``store``).
     """
     async def main() -> None:
         tls = make_tls(tmp_path / "tls")
         agent = FakeAgent()
-        hostops = FakeHostops(HOSTOPS_SOCKET)
+        hostops = DockerHost()
         await agent.start()
-        await hostops.start()
         context = server_context(tls.cert, tls.key_pem, tmp_path / "scratch")
-        broker = Broker(settings_for(agent, tls, heartbeat_interval=heartbeat_interval, queue_limit=queue_limit), store, context)
+        broker = Broker(settings_for(agent, tls, heartbeat_interval=heartbeat_interval, queue_limit=queue_limit), store,
+                        context, docker=engine(host=hostops))
         await broker.start()
         rig = Rig(broker, agent, hostops, tls, tmp_path / "scratch")
         try:
-            await until(lambda: agent.open_agent_streams == 1 and hostops.open_watches(CONTAINER) == 1)
+            await until(lambda: agent.open_agent_streams == 1 and hostops.watches(CONTAINER) >= 1)
             await asyncio.wait_for(test(rig), TEST_TIMEOUT)
         finally:
             await broker.stop()
             await agent.stop()
-            await hostops.stop()
         assert not await pending_tasks()
     asyncio.run(main())
 

@@ -13,9 +13,8 @@ from aiohttp import web
 from maya_auth import CredentialStore, CredentialStoreError, CredentialStoreFactory
 
 from . import config as cfg
-from . import logs, router, settings, tls
+from . import hostops, logs, router, settings, tls
 from .api import Api
-from .hostops import HostopsEngine
 from .language import TextLanguages, detector
 from .proxy import EventProxy
 from .settings import Credentials, SecretName, Settings
@@ -43,14 +42,17 @@ class Broker:
     """The broker service: the API, the router, the event proxy and the container control through hostops.
 
     ``store`` gives the API login and the OpenCode password of ``conf.credentials``. ``ssl_context`` holds the
-    certificate and the key.
+    certificate and the key. ``docker`` replaces the container control on HOSTOPS_SOCKET, e.g. with a fake client.
     """
 
-    def __init__(self, conf: Settings, store: CredentialStore, ssl_context: ssl.SSLContext):
+    def __init__(self, conf: Settings, store: CredentialStore, ssl_context: ssl.SSLContext,
+                 docker: hostops.HostopsEngine | None = None):
         self.settings = conf
         self.ssl_context = ssl_context
-        self.docker = HostopsEngine(conf.hostops_socket, inspect_timeout=conf.docker_inspect_timeout,
-                                    control_timeout=conf.docker_control_timeout)
+        if docker is None:
+            docker = hostops.on_socket(socket_path=conf.hostops_socket, inspect_timeout=conf.docker_inspect_timeout,
+                                       control_timeout=conf.docker_control_timeout)
+        self.docker = docker
         creds = conf.credentials
         self.router = router.build(conf, router.factories(read_secret(store, creds, SecretName.OPENCODE_PASSWORD)))
         languages = TextLanguages(detector(conf.languages, conf.language_threshold), conf.languages[0],

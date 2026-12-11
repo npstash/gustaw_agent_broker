@@ -1,5 +1,5 @@
 """The broker service end to end: the real broker with TLS, driven
-by the real client library, against a fake agent and a fake hostops.
+by the real client library, against a fake agent and the fake hostops client.
 """
 from __future__ import annotations
 
@@ -18,10 +18,10 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import make_mocked_request
 from fake_agent import OWN_NAME, FakeAgent
-from fake_hostops import FakeHostops
 from maya_auth import CredentialStore
-from rig import (CONTAINER, HOSTOPS_SOCKET, BrokerEvents, Rig, make_tls, next_item, pending_tasks, run,
-                 settings_for, until)
+from docker_host import DockerHost
+from rig import (CONTAINER, BrokerEvents, Rig, engine, make_tls, next_item, pending_tasks, run, settings_for,
+                 until)
 
 import gustaw_agent_broker_client as abc_
 from gustaw_agent_broker_client.jsontypes import JsonObject
@@ -33,7 +33,7 @@ from gustaw_agent_broker_service.tls import server_context
 
 @pytest.fixture
 def in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Run the test in tmp_path. The socket path of hostops is relative to it."""
+    """Run the test in tmp_path."""
     monkeypatch.chdir(tmp_path)
     return tmp_path
 
@@ -50,7 +50,7 @@ def test_agent_list_asks_hostops_and_the_agent_at_each_call(in_tmp: Path, store:
             [agent] = await bc.list_agents()
             assert (agent.name, agent.provider, agent.container_state, agent.agent_state, agent.version) == (
                 "claude", abc_.Provider.AGENT_API, abc_.ContainerState.RUNNING, abc_.AgentState.OK, "2.0")
-            rig.hostops.containers[CONTAINER] = "paused"
+            rig.hostops.states[CONTAINER] = "paused"
             rig.agent.version = "2.1"
             [agent] = await bc.list_agents()
             assert (agent.container_state, agent.version) == (abc_.ContainerState.PAUSED, "2.1")
@@ -62,7 +62,7 @@ def test_agent_list_asks_hostops_and_the_agent_at_each_call(in_tmp: Path, store:
 
 def test_missing_container(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
-        del rig.hostops.containers[CONTAINER]
+        del rig.hostops.states[CONTAINER]
         async with rig.client() as bc:
             [agent] = await bc.list_agents()
             assert agent.container_state is abc_.ContainerState.MISSING
@@ -73,7 +73,7 @@ def test_missing_container(in_tmp: Path, store: CredentialStore) -> None:
 
 def test_hostops_not_reachable_gives_503(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
-        await rig.hostops.stop()
+        rig.hostops.unreachable = True
         async with rig.client() as bc:
             with pytest.raises(abc_.AgentUnavailableError):
                 await bc.list_agents()
@@ -630,7 +630,6 @@ def test_stop_closes_each_stream_and_leaves_no_task(in_tmp: Path, store: Credent
             await until(lambda: rig.broker.proxy.hub.count == 1)
             await rig.broker.stop()
             await until(lambda: rig.agent.open_streams(session_id) == 0 and rig.agent.open_agent_streams == 0)
-            await until(lambda: rig.hostops.open_watches(CONTAINER) == 0)
             assert rig.broker.proxy.hub.count == 0 and rig.broker.proxy.sessions.count() == 0
             await until(lambda: sc.connection_state is abc_.ConnectionState.RECONNECTING)
             await events.close()
@@ -641,11 +640,9 @@ def test_broker_listens_on_each_address(in_tmp: Path, store: CredentialStore) ->
     async def main() -> None:
         tls = make_tls(in_tmp / "tls")
         agent = FakeAgent()
-        hostops = FakeHostops(HOSTOPS_SOCKET)
         await agent.start()
-        await hostops.start()
         conf = dataclasses.replace(settings_for(agent, tls), hosts=("127.0.0.1", "127.0.0.2"))
-        broker = Broker(conf, store, server_context(tls.cert, tls.key_pem, in_tmp))
+        broker = Broker(conf, store, server_context(tls.cert, tls.key_pem, in_tmp), docker=engine(host=DockerHost()))
         port = await broker.start()
         try:
             for address in ("127.0.0.1", "127.0.0.2"):
@@ -657,7 +654,6 @@ def test_broker_listens_on_each_address(in_tmp: Path, store: CredentialStore) ->
         finally:
             await broker.stop()
             await agent.stop()
-            await hostops.stop()
     asyncio.run(main())
 
 
@@ -665,17 +661,15 @@ def test_sigterm_stops_the_broker(in_tmp: Path, store: CredentialStore) -> None:
     async def main() -> None:
         tls = make_tls(in_tmp / "tls")
         agent = FakeAgent()
-        hostops = FakeHostops(HOSTOPS_SOCKET)
         await agent.start()
-        await hostops.start()
-        broker = Broker(settings_for(agent, tls), store, server_context(tls.cert, tls.key_pem, in_tmp))
+        broker = Broker(settings_for(agent, tls), store, server_context(tls.cert, tls.key_pem, in_tmp),
+                        docker=engine(host=DockerHost()))
         task = asyncio.create_task(broker.run())
         await until(lambda: broker.port is not None and agent.open_agent_streams == 1)
         os.kill(os.getpid(), signal.SIGTERM)
         assert await asyncio.wait_for(task, 5) == 0
         await until(lambda: agent.open_agent_streams == 0)
         await agent.stop()
-        await hostops.stop()
         assert not await pending_tasks()
     asyncio.run(main())
 

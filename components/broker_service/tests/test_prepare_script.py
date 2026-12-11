@@ -158,7 +158,7 @@ def hostops_override(layout: Layout, vaultkeeper_grants: str = "secrets.get:\n  
     folder.mkdir(parents=True)
     (folder / "compose.override.yaml").write_text("services: {}\n")
     (folder / "hostops-grants.override.yaml").write_text(
-        "list-containers: {}\nwatch-containers:\n  - {container: opencode}\n# config ${HOST_CONFIG_HOME}\n")
+        "containers.list: {}\ncontainers.watch:\n  - {container: opencode}\n# config ${HOST_CONFIG_HOME}\n")
     (folder / "maya-auth-vaultkeeper-daemon-grants.override.yaml").write_text(vaultkeeper_grants)
     return folder / "compose.override.yaml"
 
@@ -168,7 +168,7 @@ def test_grants_files_of_the_override_folder_go_to_the_deploy_folder(layout: Lay
     result = layout.run("--override", str(override))
     assert result.returncode == 0, result.stderr
     hostops = layout.deploy_dir / "hostops-grants.override.yaml"
-    assert hostops.read_text() == ("list-containers: {}\nwatch-containers:\n  - {container: opencode}\n"
+    assert hostops.read_text() == ("containers.list: {}\ncontainers.watch:\n  - {container: opencode}\n"
                                    f"# config {layout.home / '.config'}\n")
     vaultkeeper = layout.deploy_dir / "maya-auth-vaultkeeper-daemon-grants.override.yaml"
     assert vaultkeeper.read_text() == "secrets.get:\n  - {vault: vault-example}\n"
@@ -177,10 +177,10 @@ def test_grants_files_of_the_override_folder_go_to_the_deploy_folder(layout: Lay
 
 
 def test_grants_file_of_the_project_goes_to_the_deploy_folder(layout: Layout) -> None:
-    (layout.project / "hostops-grants.yaml").write_text("list-containers: {}\n")
+    (layout.project / "hostops-grants.yaml").write_text("containers.list: {}\n")
     result = layout.run()
     assert result.returncode == 0, result.stderr
-    assert (layout.deploy_dir / "hostops-grants.yaml").read_text() == "list-containers: {}\n"
+    assert (layout.deploy_dir / "hostops-grants.yaml").read_text() == "containers.list: {}\n"
 
 
 def test_old_grants_files_go_away_without_a_source(layout: Layout) -> None:

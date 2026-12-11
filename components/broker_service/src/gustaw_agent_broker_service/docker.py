@@ -4,9 +4,9 @@ The module hostops gets these values from the host operation service hostops.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
-from gustaw_agent_broker_client.jsontypes import JsonObject, JsonValue
 from gustaw_agent_broker_client.models import ContainerState
 
 from .errors import DockerUnavailableError
@@ -36,7 +36,7 @@ class ContainerEvent:
     exit_code: str | None
 
 
-def container_state(value: JsonValue) -> ContainerState:
+def container_state(value: object) -> ContainerState:
     """The ContainerState of a Docker state text. Raise DockerUnavailableError for an unknown state."""
     if isinstance(value, str):
         try:
@@ -47,11 +47,13 @@ def container_state(value: JsonValue) -> ContainerState:
     raise DockerUnavailableError(f"unknown container state {value!r}")
 
 
-def _object(value: JsonValue) -> JsonObject:
-    return value if isinstance(value, dict) else {}
+def _object(value: object) -> Mapping[str, object]:
+    if not isinstance(value, Mapping):
+        return {}
+    return {key: item for key, item in value.items() if isinstance(key, str)}
 
 
-def parse_event(body: JsonValue) -> ContainerEvent | None:
+def parse_event(body: Mapping[str, object]) -> ContainerEvent | None:
     """The lifecycle event of a Docker event object, or None for another event."""
     event = _object(body)
     action = event.get("Action")

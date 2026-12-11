@@ -29,7 +29,7 @@ streams:
   heartbeat_timeout_s: 45    # HEARTBEAT_TIMEOUT
   queue_limit: 100           # STREAM_QUEUE_LIMIT: waiting events of a client stream
 
-# The container control through the host operation service hostops (project gustaw_vaultkeeper).
+# The container control through the host operation service hostops (project gustaw_hostops).
 docker:
   hostops: /run/gustaw/hostops.sock   # HOSTOPS_SOCKET: the socket of hostops
 

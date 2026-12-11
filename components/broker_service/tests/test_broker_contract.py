@@ -3,16 +3,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
 from maya_auth import CredentialStore
 from rig import PASSWORD, USERNAME, Rig, run
 
 from gustaw_agent_broker_client.testing import BROKER_CASES, run_broker_contract
 
 
-def test_broker_passes_the_contract(tmp_path: Path, store: CredentialStore, monkeypatch: pytest.MonkeyPatch) -> None:
-    # The socket path of hostops is relative to tmp_path.
-    monkeypatch.chdir(tmp_path)
+def test_broker_passes_the_contract(tmp_path: Path, store: CredentialStore) -> None:
     failed: dict[str, str] = {}
 
     async def test(rig: Rig) -> None:
