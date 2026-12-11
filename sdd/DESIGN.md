@@ -15,7 +15,7 @@ The Agent Broker gives one API for several coding agents. A client selects an ag
 - Constraints:
   - The broker keeps no state on disk. A restart of the broker loses no data.
   - The broker is the only service with TLS and with a port on the LAN. Each agent listens on `127.0.0.1` only, with no TLS.
-  - The broker controls the agent containers through the host operation service hostops. A host without hostops gives the Docker socket.
+  - The broker controls the agent containers only through the host operation service hostops. The container of the broker has no Docker socket.
   - Each client uses one agent and one session at a time. Several clients work in parallel.
   - OpenCode is not changed. The broker adapts to its API (version 2.4.2).
   - RAG, the model providers of OpenCode and the inside of each agent are out of scope.
@@ -32,7 +32,6 @@ flowchart TD
     B -->|OpenCode API, HTTP on 127.0.0.1| A2[OpenCode<br/><i>agent</i>]
     B -->|start, stop, restart, inspect, events; Unix socket| H[hostops<br/><i>external system, project gustaw_vaultkeeper</i>]
     H --> D[Docker engine<br/><i>external system</i>]
-    B -.->|host without hostops: Docker socket| D
     B -->|gets secrets with maya-auth, Unix socket| K[Credential daemon<br/><i>external system, maya-auth-vaultkeeper-daemon</i>]
     K -->|reads secrets| V[(Vault of the broker<br/><i>vault</i>)]
 ```
@@ -57,15 +56,15 @@ flowchart TD
     end
     B -->|agent API| A1[Claude server]
     B -->|OpenCode API| A2[OpenCode]
-    B -->|hostops socket, or Docker socket| D[hostops or Docker engine]
+    B -->|hostops socket| H[hostops]
     A1 -.->|implements| SC
     L -.->|uses| SC
 ```
 
-- **Broker service:** the HTTPS API, the routing to the agents, the event streams and the container control.
-- **Client library:** the broker client, the session client, the message schema and the contract suite. Each client project installs the wheel `gustaw-agent-broker-client` of a release (section 9).
+- **Broker service:** the HTTPS API, the routing to the agents, the event streams and the container control. Folder `components/broker_service`, package `gustaw_agent_broker_service`.
+- **Client library:** the broker client, the session client, the message schema and the contract suite. Folder `components/client`, package `gustaw_agent_broker_client`, wheel `gustaw-agent-broker-client`. Its only dependencies are aiohttp and jsonschema. Each client project installs the wheel of a release (section 9).
 - **Agent API contract:** `messages.schema.json` (section 8.2) and the operations of section 6.1.2. An agent that implements it needs no adapter.
-- **certtool:** a command of the broker service. It makes the key pair of the broker. It writes the key to a file and prints the `auth` command that puts it into the vault.
+- **certtool:** a command of the broker service (section 6.1.4). It makes the key pair of the broker. It writes the key to a file and prints the `auth` command that puts it into the vault.
 
 ## 5. Components (C4 level 3)
 
@@ -87,7 +86,6 @@ flowchart TD
     P1 -->|HTTP, SSE| A1[Claude server]
     P2 -->|HTTP, SSE| A2[OpenCode]
     CC -->|hostops socket| H[hostops]
-    CC -.->|host without hostops: Docker socket| D[Docker engine]
 ```
 
 - **api:** TLS, HTTP basic authentication, validation of each message against the schema, error answers.
@@ -95,7 +93,7 @@ flowchart TD
 - **provider:** the interface to one kind of agent. The configuration gives the provider of each agent.
   - **agent_api:** passes each call to an agent that implements the agent API.
   - **opencode:** translates each call and each event to and from the OpenCode API (section 6.2.1).
-- **container control:** starts, stops, restarts and inspects the container of an agent, and gives its lifecycle events. It has two implementations: through hostops, or through the Docker socket (section 6.2.2).
+- **container control:** starts, stops, restarts and inspects the container of an agent, and gives its lifecycle events. It uses hostops (section 6.2.2).
 - **event proxy:** opens one upstream stream for each client session stream. It keeps one upstream agent stream for each agent and merges them into the broker stream. It sends the heartbeat.
 - **language:** gives the language of each free text of each agent (section 6.1.1, "Text language"). The event proxy uses it. An agent gives no language.
 
@@ -134,7 +132,7 @@ HTTPS on each address of BROKER_HOST (`0.0.0.0`), port BROKER_PORT (38443). Each
 | `GET /agents/{agent}/sessions/{id}/events` | Session stream (SSE). See "Streams". |
 | `POST /agents/{agent}/sessions/{id}/commands` | Body `CommandRequest`. Starts a command. A text that starts with `/` is a slash command of the agent. The agent replies to a slash command that it does not know with a text that says so. Answer `202` `CommandAccepted`: `accepted`, or `duplicate` for the ID of the last command of the session (runs nothing). `409` `busy` in the state `working`. In the state `stopped`, the agent tries the session again before it runs the command ("Failures"). |
 | `POST /agents/{agent}/sessions/{id}/interrupt` | Stops the command that runs. The session stream gets `notice` `command_dropped` for it, then `state` `idle`. With no command that runs: no action and no start of resources. Answer `SessionResult` with the current state. |
-| Errors | `ErrorResponse` with `400`, `401`, `404`, `409`, or `503` `agent_unavailable`. `503` `agent_unavailable` comes when the broker cannot reach the agent or the Docker engine, and when the broker stops. `404` also comes when the container of an agent does not exist. An error answer of an agent that is not an `ErrorResponse` gets the error value of its status. The broker waits AGENT_REQUEST_TIMEOUT (10 s) for an agent and DOCKER_CONTROL_TIMEOUT (55 s) for start, stop and restart; then `503`. |
+| Errors | `ErrorResponse` with `400`, `401`, `404`, `409`, or `503` `agent_unavailable`. `503` `agent_unavailable` comes when the broker cannot reach the agent, hostops or the Docker engine, and when the broker stops. `404` also comes when the container of an agent does not exist. An error answer of an agent that is not an `ErrorResponse` gets the error value of its status. The broker waits AGENT_REQUEST_TIMEOUT (10 s) for an agent and DOCKER_CONTROL_TIMEOUT (55 s) for start, stop and restart; then `503`. |
 
 **Session.** A session is a stored chat of one agent.
 
@@ -261,21 +259,34 @@ Rules for an agent:
 | Broker client | Made with the broker URL, the login and a client ID. Lists the agents. Starts, stops and restarts an agent. Reads and sets the configuration of an agent. Gives the events of the broker stream. Lists the models and the efforts of an agent. Lists the sessions of its client ID. Creates a session (workspace, model, optional effort, optional tool policy, `force`) and returns a session client. Changes the settings of a session. Returns a session client for a known session ID. Deletes a session. |
 | Session client | Sends a command. Sends an interrupt. Changes the model or the effort of its session. Gives the events of the session stream. Closes. |
 
-- A session client holds one session stream. It connects again after a heartbeat timeout or a closed stream, until it is closed.
+- A program makes a broker client with the broker URL, the username, the password, its client ID and `cert_file`. `cert_file` is required: the certificate of the broker on its host. One process can hold several broker clients.
+- Optional parameters: `heartbeat_timeout` (HEARTBEAT_TIMEOUT (45 s)), `reconnect_interval` (RECONNECT_INTERVAL (5 s)), `request_timeout` (REQUEST_TIMEOUT (15 s)), `agent_control_timeout` (AGENT_CONTROL_TIMEOUT (60 s)), `on_connection`.
+- The library reads no vault. The program gives the login from its own vault.
+- A session client holds one session stream. It connects the stream when the program makes it. It connects again after a heartbeat timeout or a closed stream, until it is closed.
+- After each connect, the first event of a session stream is `state`. `connection_state` and `on_connection` give the state of the connection.
+- A `404` for a session stream ends its events with `SessionGoneError`. The client does not connect again.
+- A `401` or a TLS verification failure ends the events of each stream with `UnauthorizedError` or `BrokerTlsError`. The connection state is `failed`. The client does not connect again.
+- The client tries again after a `503` and when the broker is not reachable.
+- An event that breaks the schema comes as `InvalidEvent`. The stream continues.
+- An error answer raises a subclass of `BrokerError`, e.g. `BusyError` or `WorkspaceNotFoundError`.
+- Close stops the reconnect. The close of a broker client also closes each of its session clients.
 - The session client and the broker client wait RECONNECT_INTERVAL (5 s) between two tries to connect.
 - To change the session, a program makes a new session client. It closes the old one when the old one expects no more events, or after a timeout of the program.
-- A broker client holds one broker stream, with the same reconnect rule.
+- A broker client holds one broker stream, with the same reconnect rule. It connects the broker stream at the first read of its events.
 - Each stream holds a maximum of STREAM_QUEUE_LIMIT (100) events that the program did not read. At this limit, the library treats the link as broken and drops the connection. It keeps the waiting events.
-- After a drop for the limit, the library connects again by the reconnect rule. It connects only after the program has read the waiting events.
+- After a drop for the limit, the library connects again by the reconnect rule. It connects only after the program has read the waiting events. `last_error` is `StreamQueueFullError`.
 - The library waits AGENT_CONTROL_TIMEOUT (60 s) for the answer to start, stop and restart of an agent. Each other request waits REQUEST_TIMEOUT (15 s).
 
 #### 6.1.4 Command line
 
 | Operation | Description |
 | --- | --- |
-| `run.sh cert` | Component broker_service. Makes a new key pair with the names of CERT_NAMES. Writes the certificate to `tls/server.crt`, and the key to `key.pem` beside it with the mode 600. Stops if `key.pem` exists. Prints `auth --vault <vault> set-system <entry> --secret-file <key>=<path of key.pem>`, and that the user must delete `key.pem` afterwards. |
-| `run.sh test` | Installs the test dependencies in a venv and runs the tests. |
-| `prepare.sh [--dry-run] [--override FILE]` | Host, in the deploy bundle: makes the configuration folder and the deploy folder with `compose.yaml` and `.env`. With `--override FILE`: the override, the service user and the grants files. Without hostops grants: `compose.docker-socket.yaml` (section 9). |
+| `run.sh` | Component broker_service. Runs the broker service in the foreground until SIGTERM or SIGINT. |
+| `run.sh cert [--config FILE] [--vault NAME] [--system NAME] [--cert FILE] [--days N]` | Component broker_service. Makes a new key pair with the names of CERT_NAMES. FILE gives the values of the host: `cert.names`, `cert.file` and the system of the key, `credentials.secrets.tls_private_key.system`. The options replace the vault, the system, the certificate file and the validity. A relative `cert.file` starts at the folder of FILE. Writes the certificate to `cert.file`, and the key to `key.pem` beside it with the mode 600. Stops if `key.pem` exists. Prints `auth --vault <vault> set-system <system> --secret-file <key>=<path of key.pem>`, and that the user must delete `key.pem` afterwards. |
+| `run.sh test` | Each component. Installs the test dependencies and runs the type check (mypy, strict) and the tests. |
+| `prepare.sh [--dry-run] [--override FILE]` | Host, in the deploy bundle: makes the configuration folder and the deploy folder with `compose.yaml` and `.env`. With `--override FILE`: the override, the service user and the grants files (section 9). |
+
+Each `run.sh` keeps its venv in `.local_assets/venv` of its component.
 
 ### 6.2 Component interfaces
 
@@ -284,7 +295,7 @@ Rules for an agent:
 | api | The routes of section 6.1.1, the check of each message | clients |
 | router | The provider and the container of an agent name | api |
 | provider | Each operation of section 6.1.1 for one kind of agent: `agent_api` passes it to the agent API (section 6.1.2), `opencode` translates it (section 6.2.1) | router, event proxy |
-| container control | `ContainerEngine`: start, stop, restart and inspect a container, and its lifecycle events (section 6.2.2) | api, event proxy |
+| container control | Start, stop, restart and inspect a container, and its lifecycle events, through hostops (section 6.2.2) | api, event proxy |
 | event proxy | The upstream streams, the client streams, the broker stream | api |
 | language | The language of each reply: the detection and the current language of each session | event proxy |
 
@@ -347,17 +358,17 @@ The provider `opencode` implements the operations of section 6.1.1 with the HTTP
 
 #### 6.2.2 Container control
 
-`ContainerEngine` is the interface of the container control. The api and the event proxy use it. HOSTOPS_SOCKET selects the implementation at the start: `HostopsEngine` if it is set, else `DockerEngine` on DOCKER_SOCKET.
+The container control sends each operation to hostops (project gustaw_vaultkeeper) at HOSTOPS_SOCKET. The api and the event proxy use it.
 
-| Operation | `HostopsEngine` (hostops of gustaw_vaultkeeper, DESIGN 6.1.3 and 8.2 of that project) | `DockerEngine` (Docker Engine API) |
-| --- | --- | --- |
-| Inspect | `{"op": "list-containers"}`. The container is the item with exactly `/<name>` in `Names`; its `State` gives the state. No item: `missing`. | `GET /containers/{name}/json` |
-| Start, stop, restart | `{"op": "control-container", "container": <name>, "action": <action>}` | `POST /containers/{name}/{action}` |
-| Lifecycle events | One `{"op": "watch-containers", "containers": [<name>]}` stream for each agent container, merged. Each frame `{"stream": "event", "data": <base64>}` holds one Docker event. The end of one stream ends all. | `GET /events` with a filter of the containers and of the actions |
+| Operation | Request to hostops |
+| --- | --- |
+| Inspect | `{"op": "list-containers"}`. The container is the item with exactly `/<name>` in `Names`; its `State` gives the state. No item: `missing`. |
+| Start, stop, restart | `{"op": "control-container", "container": <name>, "action": <action>}` |
+| Lifecycle events | One `{"op": "watch-containers", "containers": [<name>]}` stream for each agent container, merged. Each frame `{"stream": "event", "data": <base64>}` holds one Docker event. The end of one stream ends all. |
 
-- Each request of `HostopsEngine` has its own connection: one request line, one answer line. An answer line has a maximum of HOSTOPS_LINE_MAX (16 MiB).
+- Each request has its own connection: one request line, one answer line. An answer line has a maximum of HOSTOPS_LINE_MAX (16 MiB).
 - The answer `{"ok": false, "error": ...}` gives `503` `agent_unavailable`. After `failed` of a start, stop or restart, the engine inspects the container: a missing container gives `404`.
-- Both implementations give the events `start`, `restart` and `die` (with the exit code) only. hostops removes the command line from each `exec` event.
+- The container control gives the events `start`, `restart` and `die` (with the exit code) only. hostops removes the command line from each `exec` event.
 - hostops needs a grant entry for each operation and container: `list-containers`, and `watch-containers` and `control-container` for each agent container. The grants are in `hostops-grants.override.yaml` of the deployment project.
 - hostops identifies the container of the broker by its compose labels. The container needs a read-only rootfs, a user other than root, no GID 0, and `no-new-privileges` (section 9).
 
@@ -456,18 +467,17 @@ Changes against the schema of the earlier API of the Claude server:
 | `streams.heartbeat_interval_s`, `streams.heartbeat_timeout_s` | HEARTBEAT_INTERVAL, HEARTBEAT_TIMEOUT |
 | `streams.queue_limit` | STREAM_QUEUE_LIMIT of the broker |
 | `docker.hostops` | HOSTOPS_SOCKET |
-| `docker.socket` | DOCKER_SOCKET, if HOSTOPS_SOCKET is empty |
 | `language.languages`, `language.threshold`, `language.min_words` | LANGUAGES, LANGUAGE_THRESHOLD, LANGUAGE_MIN_WORDS |
 | `cert.file` | The certificate file |
-| `credentials.vault`, `credentials.socket`, `credentials.secrets` | VAULT, CREDENTIAL_SOCKET, and the vault entry, the key and the environment variable of each secret. The local file gives the vault entry of each secret |
+| `credentials.vault`, `credentials.socket`, `credentials.secrets` | VAULT, CREDENTIAL_SOCKET, and the system, the key and the environment variable of each secret. The local file gives the vault and the system of each secret |
 
 The client library reads no key of this file. RECONNECT_INTERVAL (5 s), AGENT_CONTROL_TIMEOUT (60 s) and its own STREAM_QUEUE_LIMIT (100) are values of the client library (section 12).
 
 `config/certtool.yaml` of the component broker_service holds the defaults of `cert.file`, `cert.names` (CERT_NAMES) and `cert.validity_years` (CERT_VALIDITY). certtool reads it. The file of `run.sh cert --config FILE` replaces the values of a host. Keep it in the deployment project of the host.
 
-The file holds all settings of the two supported agents, `claude` and `opencode`. A local file (`local.yaml` of `${XDG_CONFIG_HOME:-$HOME/.config}/gustaw_agent_broker/`) can change each value of these agents, also `enabled`. It cannot add another agent.
+The file holds all settings of the two supported agents, `claude` and `opencode`. A local file (`local.yaml` of `${XDG_CONFIG_HOME:-$HOME/.config}/gustaw_agent_broker/`) can change each value of these agents, also `enabled`. It cannot add another agent. A local file cannot add a key. A local value replaces the default value of the same key. The service reads the local file at the start.
 
-The service parses the `credentials` section into typed values at the start. The vault entry of each secret is empty in the project: the local file of the host gives each one. A vault with an empty entry of a start secret stops the start. A local file of certtool can add a field to a value with a validator: the file of `run.sh cert --config FILE` gives the vault entry of the TLS key.
+The service parses the `credentials` section into typed values at the start. The vault and the system of each secret are empty in the project: the local file of the host gives them. A local file of certtool can add a field to a value with a validator: the file of `run.sh cert --config FILE` gives the system of the TLS key.
 
 
 Default agents:
@@ -479,12 +489,11 @@ Default agents:
 
 ### 8.4 Secrets
 
-The broker service gets its secrets from the credential store of maya-auth (wheel 0.0.2, pinned by URL). At the start, it makes the store with the preset `CredentialStoreFactory.default(socket=CREDENTIAL_SOCKET)` and preloads each start secret:
+The broker service gets its secrets from the credential store of maya-auth (wheel 0.0.3, pinned by URL). The process has one store and one preload. At the start, the service makes the store with the preset `CredentialStoreFactory.default(socket=CREDENTIAL_SOCKET)`. In the preload, it reads each configured secret by VAULT, its system and its key. This includes the secrets of a disabled agent.
 
-- VAULT is set: the store reads each secret by the vault, the vault entry and the key. The sources are the credential daemon at CREDENTIAL_SOCKET, then the environment variable of the secret. A missing secret stops the start.
-- VAULT is empty: the store reads each secret only from its environment variable, or from the file of `<variable>_FILE`.
-
-The preload removes the variables from the environment of the service. Later reads give the preloaded values.
+- The sources are the credential daemon at CREDENTIAL_SOCKET, then the environment variable of the secret, or the file of `<variable>_FILE`.
+- A missing secret stops the start.
+- The preload removes the variables from the environment of the service. Later reads give the preloaded values.
 
 | Secret | Vault key | Environment variable | Used by |
 | --- | --- | --- | --- |
@@ -492,8 +501,8 @@ The preload removes the variables from the environment of the service. Later rea
 | API login | `username` and `password` | `GUSTAW_AGENT_BROKER_API_USERNAME`, `GUSTAW_AGENT_BROKER_API_PASSWORD` | Broker service |
 | OpenCode password | `password` | `GUSTAW_AGENT_BROKER_OPENCODE_PASSWORD` | Provider `opencode` |
 
-- The project names no vault entry. The local file of the host gives the vault entry of each secret (section 8.3).
-- The service preloads only the secrets of the start: the OpenCode password only if an agent with the provider `opencode` is enabled.
+- The project names no vault and no system. The local file of the host gives them (section 8.3). The start needs them also without the credential daemon.
+- A host without the credential daemon gives the secrets in `gustaw_agent_broker.env` of the configuration folder, mode 600. An env file holds one line for each value: the TLS key comes from a file of the configuration folder, mode 600, through `GUSTAW_AGENT_BROKER_TLS_PRIVATE_KEY_FILE`.
 - A host with the credential daemon mounts `/run/gustaw` read-only with `compose.override.yaml`. Its grants file `maya-auth-vaultkeeper-daemon-grants.override.yaml` grants the whole vault: `secrets.get: [{vault: <vault>}]`. The container has no vault and no vault tool.
 - `certtool` writes the TLS key to `key.pem`. The user puts it into this vault with the printed `auth` command, then deletes the file.
 - A client project keeps its own copy of the API login in its own vault.
@@ -502,29 +511,31 @@ The preload removes the variables from the environment of the service. Later rea
 
 - The target environment: Ubuntu Server 26.04 LTS, Docker Engine with the rootful daemon.
 - The broker runs as one Docker container on the target host, with the host network.
-- The tag `gustaw_agent_broker-vX.Y.Z` runs [release-image.yml](../.github/workflows/release-image.yml). It runs the tests of each component, then builds the image `ghcr.io/npstash/gustaw_agent_broker:X.Y.Z` and `:latest` from the files of the tag, and pushes both with the token of the repository. The tag version must be the version of `components/broker_service/pyproject.toml`.
+- The tag `gustaw_agent_broker-vX.Y.Z` runs the image release workflow. It runs the tests of each component, then builds the image `ghcr.io/npstash/gustaw_agent_broker:X.Y.Z` and `:latest` from the files of the tag, and pushes both with the token of the repository. The tag version must be the version of `components/broker_service/pyproject.toml`.
+- The tag `gustaw-agent-broker-client-vX.Y.Z` runs the client release workflow. It runs the tests of the client, then publishes a release with the wheel and `SHA256SUMS`. The tag version must be the version of `components/client/pyproject.toml`. A client project installs the wheel of a release, pinned by URL.
 - The image is built from `ubuntu:26.04` with Python 3.14 in a venv. It holds the files of the repository (both components) in `/opt/gustaw_agent_broker`. It installs maya-auth only as its release wheel. It holds no secret and no vault.
 - The `Dockerfile` names the base image by tag in `BASE_IMAGE`. The release workflow pulls the tag and builds from its digest. The label `gustaw.base.image` of the image holds the tag with the digest. Each build upgrades the apt packages from the live Ubuntu archive.
-- The release has the deploy bundle `gustaw_agent_broker-deploy-X.Y.Z.tar.gz` and `SHA256SUMS`. The bundle holds `compose.yaml` with the image of its version, `compose.docker-socket.yaml`, `prepare.sh`, `local.example.yaml` and `gustaw_agent_broker.env.example`. `deploy.sh` of the deployment project of the host downloads it, checks `SHA256SUMS` and runs `prepare.sh`. The deployment project keeps the version for a rollback.
-- A host with the credential daemon and hostops mounts `/run/gustaw` read-only at `/run/gustaw` with `compose.override.yaml`. The container then has no vault, no vault tool and no Docker socket.
+- The release has the deploy bundle `gustaw_agent_broker-deploy-X.Y.Z.tar.gz` and `SHA256SUMS`. The bundle holds `compose.yaml` with the image of its version and `prepare.sh`. `deploy.sh` of the deployment project of the host downloads it, checks `SHA256SUMS` and runs `prepare.sh`. The deployment project keeps the version for a rollback.
+- A host mounts `/run/gustaw` read-only at `/run/gustaw` with `compose.override.yaml`: the sockets of hostops and of the credential daemon. The container has no vault, no vault tool and no Docker socket.
 - The container runs as the service user of the host, if the host names one: `SERVICE_USER` of `config/service.env` beside the override file. Else it runs as the user of `prepare.sh`. `prepare.sh` gives the UID and the GID (`HOST_UID`, `HOST_GID`). The process never runs as root.
 - The container has a read-only rootfs and `no-new-privileges`. hostops and the credential daemon refuse a caller without them. HOME is the `tmpfs` `/home/gustaw_agent_broker` of the process user. It holds the scratch folder of the TLS key. `/tmp` is a `tmpfs` of the process user too.
-- Container control: a host with hostops gives `hostops-grants.override.yaml` beside the override file, and HOSTOPS_SOCKET in `local.yaml`. Then the container gets no Docker socket and no group of it. A `hostops-grants.yaml` of the project does not select hostops: the grants are host values. A host without `hostops-grants.override.yaml` gets `compose.docker-socket.yaml`: `prepare.sh` copies it into the deploy folder and adds it to `COMPOSE_FILE` of `.env`. It mounts the Docker socket and adds its group (`group_add`, variable `DOCKER_GID`).
+- Container control: hostops controls the agent containers. The grants of the broker are host values: the host gives `hostops-grants.override.yaml` beside the override file.
 - `prepare.sh` makes the configuration folder and the deploy folder `${HOME}/containers/gustaw_agent_broker/` with `compose.yaml` and `.env`. With `--override FILE`, it copies FILE as `compose.override.yaml`, reads the service user, and copies the grants files: `hostops-grants.yaml` and `maya-auth-vaultkeeper-daemon-grants.yaml` of the project, and each `.override.yaml` of the folder of FILE, mode 644. It replaces each `${NAME}` with its value in `.env`. The project has no grants file.
 - A restart of the container does not update the code. A new release and `deploy.sh` do.
 - `compose.yaml` of this project defines the container `gustaw_agent_broker`, with the host network and the restart policy `unless-stopped`. It holds no value of a host.
-- Mounts: the configuration folder of the process user `${HOST_CONFIG_HOME}/gustaw_agent_broker/`, read-only, at `~/.config/gustaw_agent_broker/` of the container, for the optional `local.yaml`, the certificate and the secrets. `compose.override.yaml` of a host adds `/run/gustaw`, read-only. Without hostops, `compose.docker-socket.yaml` adds the Docker socket.
-- The secrets without a vault come from `gustaw_agent_broker.env` of the configuration folder (`env_file`, optional).
-- `prepare.sh` writes the variables of the compose files into `.env` of the deploy folder. The operator values are in `config.env` of the configuration folder: GUSTAW_AGENT_BROKER_DOCKER_SOCKET, only without hostops. A variable of the environment replaces a value of `config.env`.
+- Mounts: the configuration folder of the process user `${HOST_CONFIG_HOME}/gustaw_agent_broker/`, read-only, at `~/.config/gustaw_agent_broker/` of the container, for the optional `local.yaml`, the certificate and the secrets. `compose.override.yaml` of a host adds `/run/gustaw`, read-only.
+- The secrets without the credential daemon come from `gustaw_agent_broker.env` of the configuration folder (`env_file`, optional).
+- `prepare.sh` writes the variables of `compose.yaml` into `.env` of the deploy folder: `HOST_UID`, `HOST_GID` and `HOST_CONFIG_HOME`. Run it as the user that deploys, not as root.
+- The service writes its log lines to the standard error output. The first line gives the version: the commit, its date and its subject. The image gives them in `GUSTAW_AGENT_BROKER_COMMIT`, `GUSTAW_AGENT_BROKER_COMMIT_DATE` and `GUSTAW_AGENT_BROKER_COMMIT_SUBJECT`.
+- First start on a host: put the secrets into the vault, or into the env file. Make the certificate with `run.sh cert --config FILE`. Put the key into the vault with the printed command, then delete `key.pem`. Deploy the certificate as `server.crt`. Then deploy the release with `deploy.sh`.
 - The certificate is self-signed: ECDSA P-256, valid CERT_VALIDITY (10 years), names CERT_NAMES. This repository holds no certificate. The deployment project of the host keeps it and deploys it as `server.crt` into the configuration folder (`cert.file`). Each client gives the file of its host.
 
 | Dependency | Container | Use |
 | --- | --- | --- |
 | Python 3.14, aiohttp | Broker service, client library | HTTP server, HTTP client, SSE |
 | jsonschema | Client library | The check of each message against the schema |
-| hostops (gustaw_vaultkeeper) | Broker service on a host with hostops | Container control: `list-containers`, `control-container`, `watch-containers` |
-| Docker Engine API | Broker service on a host without hostops | Container control: direct HTTP calls on the Docker socket with aiohttp, no Docker library |
-| maya-auth (wheel 0.0.2) | Broker service | Secrets: the credential store, through the credential daemon or the environment |
+| hostops (gustaw_vaultkeeper) | Broker service | Container control: `list-containers`, `control-container`, `watch-containers` |
+| maya-auth (wheel 0.0.3) | Broker service | Secrets: the credential store, through the credential daemon or the environment |
 | maya-auth-vaultkeeper-daemon | Broker service with a vault | Secrets of the granted vault, through CREDENTIAL_SOCKET |
 | lingua-language-detector | Broker service | Language of the replies of each agent |
 
@@ -535,7 +546,6 @@ The decisions are in [ADL.md](ADL.md). This project has no ADR.
 ## 11. Open issues
 
 - Not verified: the answers of `POST /api/shell` and `GET /api/shell/{id}` of OpenCode 2.4.2 have the ID in `data.id` and the end in `data.status`, `data.state` or `data.exitCode`. If not, the provider waits FOLDER_WAIT (5 s) or until the folder exists ([#5](https://github.com/npstash/gustaw_agent_broker/issues/5)).
-- Not verified on the target host: Docker Compose reads `COMPOSE_FILE` of `.env` of the deploy folder with `--project-directory`. Only a host without hostops uses it ([#6](https://github.com/npstash/gustaw_agent_broker/issues/6)).
 - **MISSING:** the configuration values of OpenCode that `GET` and `PUT /agents/opencode/config` give ([#4](https://github.com/npstash/gustaw_agent_broker/issues/4)).
 - Not verified: OpenCode runs a prompt with a repeated ID only one time ([#7](https://github.com/npstash/gustaw_agent_broker/issues/7)).
 - Not verified: the working directory of the OpenCode container on the target host is its workspace folder ([#8](https://github.com/npstash/gustaw_agent_broker/issues/8)).
@@ -558,10 +568,9 @@ The decisions are in [ADL.md](ADL.md). This project has no ADR.
 | RECONNECT_INTERVAL | 5 | s | — (value of the client library) | Wait of the session client and the broker client between two tries to connect |
 | STREAM_QUEUE_LIMIT | 100 | events | `streams.queue_limit` (broker); value of the client library | Waiting events of a stream at which the side that notices it drops the connection |
 | AGENT_CONTROL_TIMEOUT | 60 | s | — (value of the client library) | Wait of the client library for the answer to start, stop and restart of an agent |
-| DOCKER_SOCKET | `/var/run/docker.sock` | — | `docker.socket` | Path of the Docker socket. Used only if HOSTOPS_SOCKET is empty |
-| HOSTOPS_SOCKET | empty | — | `docker.hostops` | The socket of hostops, e.g. `/run/gustaw/hostops.sock`. Empty: the Docker socket |
+| HOSTOPS_SOCKET | `/run/gustaw/hostops.sock` | — | `docker.hostops` | The socket of hostops |
 | HOSTOPS_LINE_MAX | 16 | MiB | — | Maximum of one answer line of hostops |
-| VAULT | empty | — | `credentials.vault` | The name of the vault, e.g. `vault-gustaw_agent_broker`. Empty: the secrets come from the environment |
+| VAULT | empty | — | `credentials.vault` | The name of the vault, e.g. `vault-gustaw_agent_broker`. The local file gives it |
 | CREDENTIAL_SOCKET | empty | — | `credentials.socket` | The socket of the credential daemon, e.g. `/run/gustaw/maya-auth-vaultkeeper-daemon.sock`. Empty: no credential daemon, or the socket of `AUTH_TRANSPORT_SOCKET` |
 | FOLDER_WAIT | 5 | s | — | The provider `opencode`: maximum wait for a new workspace folder |
 | FOLDER_POLL | 0.1 | s | — | The provider `opencode`: interval of the checks of a new workspace folder |

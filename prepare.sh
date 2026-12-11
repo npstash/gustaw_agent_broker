@@ -10,22 +10,13 @@
 # Grants files: hostops-grants.yaml and maya-auth-vaultkeeper-daemon-grants.yaml of the project, and each
 # .override.yaml of the folder of FILE. The script replaces each ${NAME} with its value in .env and writes them into
 # the deploy folder, mode 644.
-# Container control: with hostops-grants.override.yaml beside FILE, the broker uses the host operation service
-# hostops, and the container gets no Docker socket. Else the script copies compose.docker-socket.yaml into the deploy
-# folder, adds it to COMPOSE_FILE of .env, and finds the GID of the Docker socket. The grants of the broker are values
-# of the host: only the override file of the host selects hostops.
 # The script changes no host folder or file that exists. It replaces the files of the deploy folder.
-# The operator values are in config.env of the configuration folder, one KEY=VALUE in each line:
-#   GUSTAW_AGENT_BROKER_DOCKER_SOCKET   the path of the Docker socket on the host (default /var/run/docker.sock); not used with hostops
-# A variable of the environment replaces the value of config.env.
 set -euo pipefail
 
 SERVICE="gustaw_agent_broker"
 APP_FOLDER="gustaw_agent_broker"
 # The daemons of the host that read a grants file of the deploy folder.
 DAEMONS="hostops maya-auth-vaultkeeper-daemon"
-# The compose file of the Docker socket, for a host without hostops.
-DOCKER_SOCKET_COMPOSE="compose.docker-socket.yaml"
 PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 fail() { echo "prepare: $*" >&2; exit 1; }
@@ -68,37 +59,12 @@ else
 fi
 # Change a host folder or file of the process user: the service user, else the user that deploys.
 as_owner() { if [[ -n "$SERVICE_USER" ]]; then act sudo -n -u "$SERVICE_USER" "$@"; else act "$@"; fi; }
-# Read a host folder or file of the process user. Also in a dry run.
-read_owner() { if [[ -n "$SERVICE_USER" ]]; then sudo -n -u "$SERVICE_USER" "$@"; else "$@"; fi; }
 VARS="HOST_UID HOST_GID HOST_CONFIG_HOME"
-
-# The container control: hostops if the host gives hostops grants, else the Docker socket.
-hostops=0
-[[ -n "$override_dir" && -f "$override_dir/hostops-grants.override.yaml" ]] && hostops=1
-if [[ $hostops -eq 1 ]]; then
-    echo "prepare: container control: hostops; no Docker socket"
-else
-    CONFIG_ENV="$HOST_CONFIG_HOME/$APP_FOLDER/config.env"
-    if [[ -z "${GUSTAW_AGENT_BROKER_DOCKER_SOCKET:-}" ]] && read_owner test -f "$CONFIG_ENV"; then
-        GUSTAW_AGENT_BROKER_DOCKER_SOCKET="$(read_owner cat "$CONFIG_ENV" | sed -n 's/^GUSTAW_AGENT_BROKER_DOCKER_SOCKET=//p' | tail -n 1)"
-    fi
-    GUSTAW_AGENT_BROKER_DOCKER_SOCKET="${GUSTAW_AGENT_BROKER_DOCKER_SOCKET:-/var/run/docker.sock}"
-    DOCKER_GID="$(stat -c %g "$GUSTAW_AGENT_BROKER_DOCKER_SOCKET" 2>/dev/null)" || fail "the Docker socket $GUSTAW_AGENT_BROKER_DOCKER_SOCKET is not found"
-    COMPOSE_FILE="$DEPLOY_DIR/compose.yaml:$DEPLOY_DIR/$DOCKER_SOCKET_COMPOSE"
-    [[ -z "$override" ]] || COMPOSE_FILE="$COMPOSE_FILE:$DEPLOY_DIR/compose.override.yaml"
-    VARS="$VARS DOCKER_GID GUSTAW_AGENT_BROKER_DOCKER_SOCKET COMPOSE_FILE"
-    echo "prepare: container control: the Docker socket"
-fi
 
 as_owner mkdir -p "$HOST_CONFIG_HOME/$APP_FOLDER"
 act mkdir -p "$DEPLOY_DIR"
 
 act cp "$PROJECT/compose.yaml" "$DEPLOY_DIR/compose.yaml"
-if [[ $hostops -eq 1 ]]; then
-    [[ ! -e "$DEPLOY_DIR/$DOCKER_SOCKET_COMPOSE" ]] || act rm -f "$DEPLOY_DIR/$DOCKER_SOCKET_COMPOSE"
-else
-    act cp "$PROJECT/$DOCKER_SOCKET_COMPOSE" "$DEPLOY_DIR/$DOCKER_SOCKET_COMPOSE"
-fi
 if [[ -n "$override" ]]; then
     act cp "$override" "$DEPLOY_DIR/compose.override.yaml"
 else

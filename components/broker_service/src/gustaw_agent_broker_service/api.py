@@ -21,9 +21,9 @@ from gustaw_agent_broker_client.messages import MessageError
 from gustaw_agent_broker_client.models import AgentState, ContainerState
 
 from . import logs
-from .docker import ContainerEngine
 from .errors import (AgentError, AgentUnavailableError, BadRequestError, ContainerMissingError,
                      DockerUnavailableError, NotFoundError)
+from .hostops import HostopsEngine
 from .proxy import EventProxy
 from .router import AgentEntry, Router
 
@@ -77,7 +77,7 @@ async def _body(request: web.Request, name: str) -> JsonObject:
 class Api:
     """The routes of the broker API. ``closing`` is true while the broker stops."""
 
-    def __init__(self, router: Router, docker: ContainerEngine, proxy: EventProxy, username: str, password: str):
+    def __init__(self, router: Router, docker: HostopsEngine, proxy: EventProxy, username: str, password: str):
         self.router = router
         self.docker = docker
         self.proxy = proxy

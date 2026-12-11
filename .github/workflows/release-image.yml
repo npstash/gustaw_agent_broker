@@ -81,8 +81,7 @@ jobs:
         run: |
           docker push "$IMAGE:$VERSION"
           docker push "$IMAGE:latest"
-      # The bundle: compose.yaml with the image of this version, prepare.sh, the other compose file, the examples of
-      # the configuration files and the grants files of the project.
+      # The bundle: compose.yaml with the image of this version, prepare.sh and the grants files of the project.
       - name: Build the deploy bundle
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -91,7 +90,7 @@ jobs:
           mkdir -p "$bundle"
           sed "s|image: $IMAGE:<version>|image: $IMAGE:$VERSION|" compose.yaml > "$bundle/compose.yaml"
           grep -q "image: $IMAGE:$VERSION" "$bundle/compose.yaml" || { echo "compose.yaml names no image." >&2; exit 1; }
-          cp prepare.sh compose.docker-socket.yaml local.example.yaml "$SERVICE.env.example" "$bundle/"
+          cp prepare.sh "$bundle/"
           for name in hostops-grants.yaml maya-auth-vaultkeeper-daemon-grants.yaml; do
               [ ! -f "$name" ] || cp "$name" "$bundle/"
           done

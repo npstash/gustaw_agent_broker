@@ -47,17 +47,6 @@ class SecretName(StrEnum):
     OPENCODE_PASSWORD = "opencode_password"
 
 
-# The secrets that the service reads at start. The password of OpenCode only if an agent with the provider opencode
-# is enabled (start_secrets).
-START_SECRETS = (SecretName.TLS_PRIVATE_KEY, SecretName.API_USERNAME, SecretName.API_PASSWORD)
-
-
-def start_secrets(agents: tuple[AgentSettings, ...]) -> list[SecretName]:
-    names = list(START_SECRETS)
-    if any(agent.enabled and agent.provider == "opencode" for agent in agents):
-        names.append(SecretName.OPENCODE_PASSWORD)
-    return names
-
 # The timeouts of the broker:
 # - The broker waits AGENT_REQUEST_TIMEOUT for an answer of an agent, less than the request timeout of the client (15 s).
 AGENT_REQUEST_TIMEOUT_S = 10.0
@@ -93,6 +82,11 @@ def _socket_path(value: JsonValue) -> None:
         raise cfg.ConfigError("give an absolute socket path, or an empty text for none")
 
 
+def _hostops_socket(value: JsonValue) -> None:
+    if not isinstance(value, str) or not value.startswith("/"):
+        raise cfg.ConfigError("give the absolute path of the socket of hostops")
+
+
 def _agents(value: JsonValue) -> None:
     if not isinstance(value, dict) or not value:
         raise cfg.ConfigError("give one or more agents")
@@ -117,8 +111,7 @@ VALIDATORS: dict[str, cfg.Validator] = {
     "streams.heartbeat_interval_s": cfg.number_range(0.001),
     "streams.heartbeat_timeout_s": cfg.number_range(0.001),
     "streams.queue_limit": cfg.number_range(1),
-    "docker.socket": _text,
-    "docker.hostops": _socket_path,
+    "docker.hostops": _hostops_socket,
     "language.threshold": cfg.number_range(0.0, 1.0),
     "language.min_words": cfg.number_range(1, 100),
     "cert.file": _text,
@@ -130,17 +123,14 @@ VALIDATORS: dict[str, cfg.Validator] = {
 @dataclass(frozen=True)
 class SecretRef:
     """One secret of ``credentials.secrets``: the system and the key in the vault, and the environment variable."""
-    entry: str
+    system: str
     key: str
     env: str
 
 
 @dataclass(frozen=True)
 class Credentials:
-    """The ``credentials`` section. An empty ``vault``: the secrets come from the environment only.
-
-    An empty ``socket``: the credential store uses no credential daemon, or AUTH_TRANSPORT_SOCKET.
-    """
+    """The ``credentials`` section. An empty ``socket``: no credential daemon, or AUTH_TRANSPORT_SOCKET."""
     vault: str = ""
     socket: str = ""
     secrets: Mapping[SecretName, SecretRef] = field(default_factory=dict)
@@ -165,8 +155,7 @@ class Settings:
     port: int = 38443
     heartbeat_interval: float = 15.0
     queue_limit: int = 100
-    docker_socket: str = "/var/run/docker.sock"
-    hostops_socket: str = ""     # empty: the Docker socket; else the socket of hostops
+    hostops_socket: str = "/run/gustaw/hostops.sock"
     log_level: str = "INFO"
     cert_file: Path = field(default_factory=lambda: resolve_path(CONFIG_FOLDER, "server.crt"))
     reconnect_interval: float = RECONNECT_INTERVAL_S
@@ -180,25 +169,22 @@ class Settings:
     credentials: Credentials = field(default_factory=Credentials)
 
 
-def secret_ref(conf: cfg.ConfigFile, name: SecretName, vault: str) -> SecretRef:
-    """The secret ``name`` of ``credentials.secrets``. With a vault, the vault entry must not be empty."""
+def secret_ref(conf: cfg.ConfigFile, name: SecretName) -> SecretRef:
+    """The secret ``name`` of ``credentials.secrets``."""
     key = f"credentials.secrets.{name}"
     try:
         fields = conf.get_str_map(key)
     except KeyError:
         raise cfg.ConfigError(f"{key} is missing") from None
-    if set(fields) != {"entry", "key", "env"} or not fields["key"] or not fields["env"]:
-        raise cfg.ConfigError(f"{key} must be {{entry: <vault entry>, key: <secret key>, env: <variable>}}")
-    if vault and not fields["entry"]:
-        raise cfg.ConfigError(f"{key}.entry: give the vault entry of the secret")
-    return SecretRef(entry=fields["entry"], key=fields["key"], env=fields["env"])
+    if set(fields) != {"system", "key", "env"} or not fields["key"] or not fields["env"]:
+        raise cfg.ConfigError(f"{key} must be {{system: <system>, key: <secret key>, env: <variable>}}")
+    return SecretRef(system=fields["system"], key=fields["key"], env=fields["env"])
 
 
-def credentials(conf: cfg.ConfigFile, names: list[SecretName]) -> Credentials:
-    """The ``credentials`` section with only the secrets of ``names``."""
-    vault = conf.get_str("credentials.vault")
-    return Credentials(vault=vault, socket=conf.get_str("credentials.socket"),
-                       secrets={name: secret_ref(conf, name, vault) for name in names})
+def credentials(conf: cfg.ConfigFile) -> Credentials:
+    """The ``credentials`` section with each secret of SecretName."""
+    return Credentials(vault=conf.get_str("credentials.vault"), socket=conf.get_str("credentials.socket"),
+                       secrets={name: secret_ref(conf, name) for name in SecretName})
 
 
 def load(path: Path = CONFIG_FILE, local_path: Path | None = LOCAL_CONFIG) -> cfg.ConfigFile:
@@ -217,12 +203,11 @@ def from_config(conf: cfg.ConfigFile) -> Settings:
                                     workspace_root=root if isinstance(root, str) else ""))
     return Settings(
         agents=tuple(agents),
-        credentials=credentials(conf, start_secrets(tuple(agents))),
+        credentials=credentials(conf),
         hosts=hosts(conf.get("server.host")),
         port=conf.get_int("server.port"),
         heartbeat_interval=conf.get_float("streams.heartbeat_interval_s"),
         queue_limit=conf.get_int("streams.queue_limit"),
-        docker_socket=conf.get_str("docker.socket"),
         hostops_socket=conf.get_str("docker.hostops"),
         log_level=conf.get_str("log.level").upper(),
         cert_file=resolve_path(CONFIG_FOLDER, conf.get_str("cert.file")),

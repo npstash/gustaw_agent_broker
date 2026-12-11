@@ -14,8 +14,8 @@ from gustaw_agent_broker_service.settings import AgentSettings, Settings
 
 def test_settings_of_the_default_configuration() -> None:
     values = settings.from_config(settings.load(local_path=None))
-    assert (values.hosts, values.port, values.heartbeat_interval, values.queue_limit, values.docker_socket) == (
-        ("0.0.0.0",), 38443, 15.0, 100, "/var/run/docker.sock")
+    assert (values.hosts, values.port, values.heartbeat_interval, values.queue_limit, values.hostops_socket) == (
+        ("0.0.0.0",), 38443, 15.0, 100, "/run/gustaw/hostops.sock")
     assert values.agents == (
         AgentSettings("claude", "agent_api", "http://127.0.0.1:38444", "gustaw_claude_server", enabled=True),
         AgentSettings("opencode", "opencode", "http://127.0.0.1:4096", "opencode", enabled=False,

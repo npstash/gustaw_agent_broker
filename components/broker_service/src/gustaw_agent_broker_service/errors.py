@@ -24,11 +24,11 @@ class AgentUnavailableError(Exception):
 
 
 class DockerError(Exception):
-    """A call on the Docker socket failed."""
+    """A call of the container control failed."""
 
 
 class DockerUnavailableError(DockerError):
-    """The Docker engine did not answer, or it gave an unexpected answer. The answer is ``503``."""
+    """hostops or the Docker engine did not answer, or gave an unexpected answer. The answer is ``503``."""
 
 
 class ContainerMissingError(DockerError):

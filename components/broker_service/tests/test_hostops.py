@@ -9,15 +9,15 @@ from pathlib import Path
 import pytest
 from fake_agent import FakeAgent
 from fake_hostops import FakeHostops
-from rig import CONTAINER, fake_secrets, make_tls, pending_tasks, settings_for, until
+from maya_auth import CredentialStore
+from rig import CONTAINER, make_tls, pending_tasks, settings_for, until
 
 import gustaw_agent_broker_client as abc_
 from gustaw_agent_broker_client.models import ContainerState
-from gustaw_agent_broker_service.app import Broker, container_engine
-from gustaw_agent_broker_service.docker import ContainerEvent, DockerEngine
+from gustaw_agent_broker_service.app import Broker
+from gustaw_agent_broker_service.docker import ContainerEvent
 from gustaw_agent_broker_service.errors import ContainerMissingError, DockerUnavailableError
 from gustaw_agent_broker_service.hostops import HostopsEngine, HostopsError
-from gustaw_agent_broker_service.settings import AgentSettings, Settings
 from gustaw_agent_broker_service.tls import server_context
 
 SOCKET = "hostops.sock"
@@ -162,22 +162,15 @@ def test_end_of_a_watch_stream_ends_the_events(in_tmp: Path) -> None:
     run(test)
 
 
-def test_settings_select_the_engine() -> None:
-    agents = (AgentSettings("claude", "agent_api", "http://127.0.0.1:1", CONTAINER),)
-    assert isinstance(container_engine(Settings(agents=agents)), DockerEngine)
-    engine = container_engine(Settings(agents=agents, hostops_socket="/run/gustaw/hostops.sock"))
-    assert isinstance(engine, HostopsEngine) and engine.socket_path == "/run/gustaw/hostops.sock"
-
-
-def test_broker_controls_the_agent_through_hostops(in_tmp: Path) -> None:
+def test_broker_controls_the_agent_through_hostops(in_tmp: Path, store: CredentialStore) -> None:
     async def main() -> None:
         tls = make_tls(in_tmp / "tls")
         agent = FakeAgent()
         hostops = FakeHostops(SOCKET)
         await agent.start()
         await hostops.start()
-        conf = dataclasses.replace(settings_for(agent, tls), hostops_socket=SOCKET, docker_socket="no-docker.sock")
-        broker = Broker(conf, fake_secrets(), server_context(tls.cert, tls.key_pem, in_tmp / "scratch"))
+        conf = dataclasses.replace(settings_for(agent, tls), hostops_socket=SOCKET)
+        broker = Broker(conf, store, server_context(tls.cert, tls.key_pem, in_tmp / "scratch"))
         await broker.start()
         try:
             await until(lambda: hostops.open_watches(CONTAINER) == 1 and agent.open_agent_streams == 1)

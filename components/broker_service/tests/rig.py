@@ -1,4 +1,4 @@
-"""The test rig: the real broker with TLS, a fake agent, a fake Docker engine and fake secrets.
+"""The test rig: the real broker with TLS, a fake agent, a fake hostops and the fake credential store.
 
 The tests drive the broker with the real client library of the component client. Each test
 runs its own event loop. The intervals are short, so no test sleeps long.
@@ -15,8 +15,8 @@ from pathlib import Path
 
 import aiohttp
 from fake_agent import FakeAgent
-from fake_docker import FakeDocker
-from maya_auth import CredentialStore, CredentialStoreFactory, FakeSecret
+from fake_hostops import FakeHostops
+from maya_auth import CredentialStore, FakeSecret
 from yarl import URL
 
 import gustaw_agent_broker_client as abc_
@@ -31,12 +31,23 @@ CONTAINER = "gustaw_claude_server"
 NO_TIMEOUT = 30.0    # the heartbeat timeout of the clients: a slow machine causes no reconnect
 RECONNECT = 0.1
 TEST_TIMEOUT = 20.0
+HOSTOPS_SOCKET = "hostops.sock"
+OPENCODE_PASSWORD = "opencode-test-password"
+TLS_KEY = "tls-key-from-store"
 VAULT = "vault-example"
-API_LOGIN = SecretRef(entry="Example API 01", key="username", env="EXAMPLE_API_USERNAME")
-CREDENTIALS = Credentials(vault=VAULT, secrets={
-    SecretName.API_USERNAME: API_LOGIN,
-    SecretName.API_PASSWORD: SecretRef(entry="Example API 01", key="password", env="EXAMPLE_API_PASSWORD"),
+CREDENTIALS = Credentials(vault=VAULT, socket="/run/example/maya-auth-vaultkeeper-daemon.sock", secrets={
+    SecretName.TLS_PRIVATE_KEY: SecretRef(system="Example TLS 01", key="private_key",
+                                          env="GUSTAW_AGENT_BROKER_TLS_PRIVATE_KEY"),
+    SecretName.API_USERNAME: SecretRef(system="Example API 01", key="username", env="GUSTAW_AGENT_BROKER_API_USERNAME"),
+    SecretName.API_PASSWORD: SecretRef(system="Example API 01", key="password", env="GUSTAW_AGENT_BROKER_API_PASSWORD"),
+    SecretName.OPENCODE_PASSWORD: SecretRef(system="Example OpenCode 01", key="password",
+                                            env="GUSTAW_AGENT_BROKER_OPENCODE_PASSWORD"),
 })
+# The values of the fake credential store for each secret of CREDENTIALS. The rig gives the TLS key directly.
+SECRET_VALUES = {SecretName.TLS_PRIVATE_KEY: TLS_KEY, SecretName.API_USERNAME: USERNAME,
+                 SecretName.API_PASSWORD: PASSWORD, SecretName.OPENCODE_PASSWORD: OPENCODE_PASSWORD}
+FAKE_SECRETS = [FakeSecret(vault=VAULT, system=CREDENTIALS.secrets[name].system, key=CREDENTIALS.secrets[name].key,
+                           value=value) for name, value in SECRET_VALUES.items()]
 
 
 @dataclass
@@ -54,14 +65,6 @@ def make_tls(folder: Path) -> TlsFiles:
     return TlsFiles(cert, key_pem)
 
 
-def fake_secrets() -> CredentialStore:
-    """The fake credential store with the API login of CREDENTIALS. The rig gives the TLS key directly."""
-    return CredentialStoreFactory.fake(secrets=[
-        FakeSecret(vault=VAULT, system=API_LOGIN.entry, key="username", value=USERNAME),
-        FakeSecret(vault=VAULT, system=API_LOGIN.entry, key="password", value=PASSWORD),
-    ])
-
-
 def settings_for(agent: FakeAgent, tls: TlsFiles, *, heartbeat_interval: float = NO_TIMEOUT,
                  queue_limit: int = 100) -> Settings:
     return Settings(
@@ -69,7 +72,7 @@ def settings_for(agent: FakeAgent, tls: TlsFiles, *, heartbeat_interval: float =
         agents=(AgentSettings("claude", "agent_api", agent.url, CONTAINER),
                 AgentSettings("opencode", "opencode", "http://127.0.0.1:1", "opencode", enabled=False)),
         hosts=("127.0.0.1",), port=0, heartbeat_interval=heartbeat_interval, queue_limit=queue_limit,
-        docker_socket="docker.sock", cert_file=tls.cert, reconnect_interval=RECONNECT, agent_request_timeout=2.0,
+        hostops_socket=HOSTOPS_SOCKET, cert_file=tls.cert, reconnect_interval=RECONNECT, agent_request_timeout=2.0,
         docker_inspect_timeout=2.0, docker_control_timeout=2.0, credentials=CREDENTIALS)
 
 
@@ -77,7 +80,7 @@ def settings_for(agent: FakeAgent, tls: TlsFiles, *, heartbeat_interval: float =
 class Rig:
     broker: Broker
     agent: FakeAgent
-    docker: FakeDocker
+    hostops: FakeHostops
     tls: TlsFiles
     scratch: Path
 
@@ -108,29 +111,30 @@ class Rig:
                 return response.status, await response.text()
 
 
-def run(test: Callable[[Rig], Coroutine[object, object, None]], tmp_path: Path, *,
+def run(test: Callable[[Rig], Coroutine[object, object, None]], tmp_path: Path, store: CredentialStore, *,
         heartbeat_interval: float = NO_TIMEOUT, queue_limit: int = 100) -> None:
     """Start the fakes and the broker, run the test, stop all. Check that no task stays.
 
-    The caller must run in ``tmp_path`` (fixture ``in_tmp``): the Docker socket path is relative.
+    ``store`` is the credential store of the test process (fixture ``store``). The caller must run in ``tmp_path``
+    (fixture ``in_tmp``): the socket path of hostops is relative.
     """
     async def main() -> None:
         tls = make_tls(tmp_path / "tls")
         agent = FakeAgent()
-        docker = FakeDocker("docker.sock")
+        hostops = FakeHostops(HOSTOPS_SOCKET)
         await agent.start()
-        await docker.start()
+        await hostops.start()
         context = server_context(tls.cert, tls.key_pem, tmp_path / "scratch")
-        broker = Broker(settings_for(agent, tls, heartbeat_interval=heartbeat_interval, queue_limit=queue_limit), fake_secrets(), context)
+        broker = Broker(settings_for(agent, tls, heartbeat_interval=heartbeat_interval, queue_limit=queue_limit), store, context)
         await broker.start()
-        rig = Rig(broker, agent, docker, tls, tmp_path / "scratch")
+        rig = Rig(broker, agent, hostops, tls, tmp_path / "scratch")
         try:
-            await until(lambda: agent.open_agent_streams == 1 and docker.open_event_streams == 1)
+            await until(lambda: agent.open_agent_streams == 1 and hostops.open_watches(CONTAINER) == 1)
             await asyncio.wait_for(test(rig), TEST_TIMEOUT)
         finally:
             await broker.stop()
             await agent.stop()
-            await docker.stop()
+            await hostops.stop()
         assert not await pending_tasks()
     asyncio.run(main())
 

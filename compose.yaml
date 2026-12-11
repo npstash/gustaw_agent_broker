@@ -4,9 +4,8 @@
 # of .env: the service user of the host (SERVICE_USER of config/service.env beside the override file), else the user
 # of prepare.sh.
 # The rootfs is read-only. HOME and /tmp are tmpfs; the folders below HOME are host folders.
-# The container control: a host with the host operation service hostops mounts /run/gustaw with compose.override.yaml.
-# A host without hostops gets the Docker socket from compose.docker-socket.yaml: prepare.sh adds it.
-# A host adds the socket of the credential daemon with compose.override.yaml: it mounts /run/gustaw read-only.
+# A host mounts /run/gustaw read-only with compose.override.yaml: the sockets of the host operation service hostops
+# and of the credential daemon. The container has no Docker socket.
 name: gustaw_agent_broker
 
 services:
@@ -21,7 +20,7 @@ services:
     read_only: true
     security_opt:
       - no-new-privileges:true
-    # The secrets. Not necessary if the configuration names a vault and the socket of the credential daemon.
+    # The secrets that the credential daemon does not give. Not necessary with the credential daemon.
     env_file:
       - path: ${HOST_CONFIG_HOME:?run prepare.sh}/gustaw_agent_broker/gustaw_agent_broker.env
         required: false

@@ -1,7 +1,6 @@
 """The client library and the agent API contract of the Agent Broker.
 
 A program makes an ``HttpBrokerClient``. The broker client makes the session clients.
-The README of the component client shows the use.
 """
 from .api import BrokerClient, SessionClient
 from .client import (AGENT_CONTROL_TIMEOUT_S, HEARTBEAT_TIMEOUT_S, RECONNECT_INTERVAL_S, REQUEST_TIMEOUT_S, HttpBrokerClient,

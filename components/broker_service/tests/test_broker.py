@@ -1,5 +1,5 @@
 """The broker service end to end: the real broker with TLS, driven
-by the real client library, against a fake agent and a fake Docker engine.
+by the real client library, against a fake agent and a fake hostops.
 """
 from __future__ import annotations
 
@@ -18,8 +18,9 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import make_mocked_request
 from fake_agent import OWN_NAME, FakeAgent
-from fake_docker import FakeDocker
-from rig import (CONTAINER, BrokerEvents, Rig, fake_secrets, make_tls, next_item, pending_tasks, run,
+from fake_hostops import FakeHostops
+from maya_auth import CredentialStore
+from rig import (CONTAINER, HOSTOPS_SOCKET, BrokerEvents, Rig, make_tls, next_item, pending_tasks, run,
                  settings_for, until)
 
 import gustaw_agent_broker_client as abc_
@@ -32,7 +33,7 @@ from gustaw_agent_broker_service.tls import server_context
 
 @pytest.fixture
 def in_tmp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Run the test in tmp_path. The Docker socket path is relative to it."""
+    """Run the test in tmp_path. The socket path of hostops is relative to it."""
     monkeypatch.chdir(tmp_path)
     return tmp_path
 
@@ -43,45 +44,45 @@ def broker_notices(items: list[abc_.BrokerEvent | abc_.InvalidEvent]) -> list[st
 
 # --- Agents and container control ------------------------------------------------------
 
-def test_agent_list_asks_docker_and_the_agent_at_each_call(in_tmp: Path) -> None:
+def test_agent_list_asks_hostops_and_the_agent_at_each_call(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         async with rig.client() as bc:
             [agent] = await bc.list_agents()
             assert (agent.name, agent.provider, agent.container_state, agent.agent_state, agent.version) == (
                 "claude", abc_.Provider.AGENT_API, abc_.ContainerState.RUNNING, abc_.AgentState.OK, "2.0")
-            rig.docker.containers[CONTAINER] = "paused"
+            rig.hostops.containers[CONTAINER] = "paused"
             rig.agent.version = "2.1"
             [agent] = await bc.list_agents()
             assert (agent.container_state, agent.version) == (abc_.ContainerState.PAUSED, "2.1")
             await rig.agent.stop()
             [agent] = await bc.list_agents()
             assert (agent.agent_state, agent.version) == (abc_.AgentState.UNREACHABLE, "")
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_missing_container(in_tmp: Path) -> None:
+def test_missing_container(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
-        del rig.docker.containers[CONTAINER]
+        del rig.hostops.containers[CONTAINER]
         async with rig.client() as bc:
             [agent] = await bc.list_agents()
             assert agent.container_state is abc_.ContainerState.MISSING
             with pytest.raises(abc_.NotFoundError):
                 await bc.start_agent("claude")
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_docker_not_reachable_gives_503(in_tmp: Path) -> None:
+def test_hostops_not_reachable_gives_503(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
-        await rig.docker.stop()
+        await rig.hostops.stop()
         async with rig.client() as bc:
             with pytest.raises(abc_.AgentUnavailableError):
                 await bc.list_agents()
             with pytest.raises(abc_.AgentUnavailableError):
                 await bc.restart_agent("claude")
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_start_stop_and_restart_close_the_session_streams(in_tmp: Path) -> None:
+def test_start_stop_and_restart_close_the_session_streams(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         session_id = rig.agent.add_session()
         async with rig.client() as bc:
@@ -90,7 +91,7 @@ def test_start_stop_and_restart_close_the_session_streams(in_tmp: Path) -> None:
             assert isinstance(await next_item(items), abc_.StateEvent)
             result = await bc.restart_agent("claude")
             assert (result.agent, result.container_state) == ("claude", abc_.ContainerState.RUNNING)
-            assert rig.docker.actions == [(CONTAINER, "restart")]
+            assert rig.hostops.actions == [(CONTAINER, "restart")]
             assert isinstance(await next_item(items), abc_.StateEvent)   # the client connected again
             await until(lambda: rig.agent.session_connects[session_id] == 2 and rig.agent.session_ends[session_id] == 1)
 
@@ -99,10 +100,10 @@ def test_start_stop_and_restart_close_the_session_streams(in_tmp: Path) -> None:
             assert (await bc.start_agent("claude")).container_state is abc_.ContainerState.RUNNING
             assert isinstance(await next_item(items), abc_.StateEvent)
             assert rig.agent.session_connects[session_id] == 4
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_restart_gives_lifecycle_events_on_the_broker_stream(in_tmp: Path) -> None:
+def test_restart_gives_lifecycle_events_on_the_broker_stream(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         async with rig.client() as bc:
             seen: list[abc_.BrokerEvent | abc_.InvalidEvent] = []
@@ -115,10 +116,10 @@ def test_restart_gives_lifecycle_events_on_the_broker_stream(in_tmp: Path) -> No
                 "container ended, exit code 0", "container started", "container restarted"]
             assert all(isinstance(e, abc_.NoticeEvent) and e.agent == "claude" and e.session is None
                        and e.kind is abc_.NoticeKind.LIFECYCLE for e in seen)
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_stop_gives_one_lifecycle_event_for_the_end(in_tmp: Path) -> None:
+def test_stop_gives_one_lifecycle_event_for_the_end(in_tmp: Path, store: CredentialStore) -> None:
     """Docker sends "die" and "stop" for a stop. The broker reports one event for the end."""
     async def test(rig: Rig) -> None:
         async with rig.client() as bc:
@@ -130,10 +131,10 @@ def test_stop_gives_one_lifecycle_event_for_the_end(in_tmp: Path) -> None:
             assert broker_notices(seen) == ["container ended, exit code 0", "container started"]
             with pytest.raises(asyncio.TimeoutError):
                 await events.next(timeout=0.3)
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_disabled_agent_is_not_served(in_tmp: Path) -> None:
+def test_disabled_agent_is_not_served(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         async with rig.client() as bc:
             assert [a.name for a in await bc.list_agents()] == ["claude"]
@@ -141,24 +142,24 @@ def test_disabled_agent_is_not_served(in_tmp: Path) -> None:
                              ("GET", "/agents/opencode/sessions?client=c"), ("POST", "/agents/opencode/sessions")):
             status, _ = await rig.raw(method, path)
             assert status == 404, (method, path)
-        assert rig.docker.actions == []   # the container of a disabled agent is not touched
-    run(test, in_tmp)
+        assert rig.hostops.actions == []   # the container of a disabled agent is not touched
+    run(test, in_tmp, store)
 
 
-def test_ended_container_gives_a_lifecycle_event(in_tmp: Path) -> None:
+def test_ended_container_gives_a_lifecycle_event(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         async with rig.client() as bc:
             events = BrokerEvents(bc)
             await until(lambda: rig.broker.proxy.hub.count == 1)
-            rig.docker.emit(CONTAINER, "die", "137")
-            rig.docker.emit("other_container", "die", "1")   # not a container of an agent
+            rig.hostops.emit(CONTAINER, "die", "137")
+            rig.hostops.emit("other_container", "die", "1")   # not a container of an agent
             item = await events.next()
             assert isinstance(item, abc_.NoticeEvent)
             assert (item.agent, item.text) == ("claude", "container ended, exit code 137")
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_broker_stream_merges_the_agent_stream_and_the_reachability(in_tmp: Path) -> None:
+def test_broker_stream_merges_the_agent_stream_and_the_reachability(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         async with rig.client() as bc:
             events = BrokerEvents(bc)
@@ -175,12 +176,12 @@ def test_broker_stream_merges_the_agent_stream_and_the_reachability(in_tmp: Path
             await rig.agent.start()
             notice = await events.next()
             assert isinstance(notice, abc_.NoticeEvent) and notice.text == "agent reachable"
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
 # --- Configuration ---------------------------------------------------------------------------
 
-def test_config_operations(in_tmp: Path) -> None:
+def test_config_operations(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         async with rig.client() as bc:
             values = await bc.get_config("claude")
@@ -194,12 +195,12 @@ def test_config_operations(in_tmp: Path) -> None:
             assert caught.value.error is abc_.ErrorCode.NOT_FOUND
             with pytest.raises(abc_.NotFoundError):
                 await bc.get_config("nobody")
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
 # --- Sessions --------------------------------------------------------------------------------
 
-def test_models_efforts_and_settings_pass_through(in_tmp: Path) -> None:
+def test_models_efforts_and_settings_pass_through(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         async with rig.client() as bc:
             models = await bc.list_models("claude")
@@ -220,10 +221,10 @@ def test_models_efforts_and_settings_pass_through(in_tmp: Path) -> None:
                 await sc.set_settings(model="opus")
             await sc.close()
 
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_session_operations(in_tmp: Path) -> None:
+def test_session_operations(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         other = rig.agent.add_session(client="client-2")
         rig.agent.add_session(client=None)   # a session that another tool made
@@ -244,10 +245,10 @@ def test_session_operations(in_tmp: Path) -> None:
             with pytest.raises(abc_.NotFoundError):
                 await bc.delete_session("claude", "no_session")
             assert other in rig.agent.sessions
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_session_list_needs_the_client(in_tmp: Path) -> None:
+def test_session_list_needs_the_client(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         status, text = await rig.raw("GET", "/agents/claude/sessions")
         assert status == 400 and json.loads(text)["error"] == "bad_request"
@@ -256,10 +257,10 @@ def test_session_list_needs_the_client(in_tmp: Path) -> None:
         rig.agent.add_session(client="c2")
         status, text = await rig.raw("GET", "/agents/claude/sessions?client=c2")
         assert status == 200 and [s["client"] for s in json.loads(text)["sessions"]] == ["c2"]
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_workspace_errors_pass_through(in_tmp: Path) -> None:
+def test_workspace_errors_pass_through(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         async with rig.client() as bc:
             with pytest.raises(abc_.WorkspaceNotFoundError) as caught:
@@ -270,10 +271,10 @@ def test_workspace_errors_pass_through(in_tmp: Path) -> None:
             with pytest.raises(abc_.BadRequestError):
                 await bc.create_session("claude", "../outside", "opus")
             await sc.close()
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_commands_busy_duplicate_and_interrupt(in_tmp: Path) -> None:
+def test_commands_busy_duplicate_and_interrupt(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         session_id = rig.agent.add_session()
         async with rig.client() as bc:
@@ -286,10 +287,10 @@ def test_commands_busy_duplicate_and_interrupt(in_tmp: Path) -> None:
             assert caught.value.status == 409
             assert (await sc.interrupt()).session_state is abc_.SessionState.IDLE
             await sc.close()
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_bad_requests(in_tmp: Path) -> None:
+def test_bad_requests(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         session_id = rig.agent.add_session()
         cases = [
@@ -305,12 +306,12 @@ def test_bad_requests(in_tmp: Path) -> None:
             got, text = await rig.raw(method, path, data=data)
             assert (got, json.loads(text)["error"]) == (status, error), (method, path)
         assert not [r for r in rig.agent.requests if r[0] != "GET"]   # nothing went to the agent
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
 # --- Authentication and errors ------------------------------------------------------------------
 
-def test_authentication(in_tmp: Path) -> None:
+def test_authentication(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         for header in (None, rig.auth_header("wrong"), "Basic !!!", "Bearer x"):
             status, text = await rig.raw("GET", "/agents", authorization=header)
@@ -323,10 +324,10 @@ def test_authentication(in_tmp: Path) -> None:
             with pytest.raises(abc_.UnauthorizedError):
                 async for _ in bc.events():
                     pass
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_agent_that_is_down_gives_503(in_tmp: Path) -> None:
+def test_agent_that_is_down_gives_503(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         session_id = rig.agent.add_session()
         await rig.agent.stop()
@@ -344,10 +345,10 @@ def test_agent_that_is_down_gives_503(in_tmp: Path) -> None:
             await rig.agent.start()
             assert isinstance(await next_item(sc.events()), abc_.StateEvent)
             await sc.close()
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_answer_of_the_agent_that_breaks_the_schema_gives_503(in_tmp: Path) -> None:
+def test_answer_of_the_agent_that_breaks_the_schema_gives_503(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         async with rig.client() as bc:
             rig.agent.raw_next = (200, b'{"values": [{"key": 1}]}')
@@ -359,12 +360,12 @@ def test_answer_of_the_agent_that_breaks_the_schema_gives_503(in_tmp: Path) -> N
             rig.agent.raw_next = (409, b"no body")
             with pytest.raises(abc_.BusyError):
                 await bc.get_config("claude")
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
 # --- Session streams ---------------------------------------------------------------------------
 
-def test_session_stream_gives_state_first_then_the_events_in_order_with_agent(in_tmp: Path) -> None:
+def test_session_stream_gives_state_first_then_the_events_in_order_with_agent(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         session_id = rig.agent.add_session()
         async with rig.client() as bc:
@@ -383,10 +384,10 @@ def test_session_stream_gives_state_first_then_the_events_in_order_with_agent(in
             assert isinstance(got[20], abc_.ReplyEvent) and got[20].message == "Done"
             assert isinstance(got[21], abc_.NoticeEvent) and got[21].kind is abc_.NoticeKind.COMMAND_FAILED
             assert all(not isinstance(e, abc_.InvalidEvent) and e.agent == "claude" for e in got)
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_event_of_the_agent_that_breaks_the_schema_is_not_passed(in_tmp: Path) -> None:
+def test_event_of_the_agent_that_breaks_the_schema_is_not_passed(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         session_id = rig.agent.add_session()
         async with rig.client() as bc:
@@ -399,10 +400,10 @@ def test_event_of_the_agent_that_breaks_the_schema_is_not_passed(in_tmp: Path) -
             rig.agent.push(session_id, "status", {"kind": "activity", "text": "ok"})
             item = await next_item(items)
             assert isinstance(item, abc_.StatusEvent) and item.text == "ok"
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_unknown_session_stream_is_gone(in_tmp: Path) -> None:
+def test_unknown_session_stream_is_gone(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         async with rig.client() as bc:
             sc = bc.session("claude", "no_session")
@@ -411,10 +412,10 @@ def test_unknown_session_stream_is_gone(in_tmp: Path) -> None:
             sc2 = bc.session("nobody", "x")
             with pytest.raises(abc_.SessionGoneError):
                 await next_item(sc2.events())
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_two_clients_on_two_sessions_and_two_streams_on_one_session(in_tmp: Path) -> None:
+def test_two_clients_on_two_sessions_and_two_streams_on_one_session(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         one = rig.agent.add_session("client-1")
         two = rig.agent.add_session("client-2")
@@ -435,10 +436,10 @@ def test_two_clients_on_two_sessions_and_two_streams_on_one_session(in_tmp: Path
             assert texts[0] == texts[2] == [(one, f"one{i}") for i in range(5)]
             assert texts[1] == [(two, f"two{i}") for i in range(5)]
             assert rig.agent.open_streams(one) == 2 and rig.agent.open_streams(two) == 1
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_upstream_end_closes_the_client_stream_and_the_client_connects_again(in_tmp: Path) -> None:
+def test_upstream_end_closes_the_client_stream_and_the_client_connects_again(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         session_id = rig.agent.add_session()
         async with rig.client() as bc:
@@ -449,10 +450,10 @@ def test_upstream_end_closes_the_client_stream_and_the_client_connects_again(in_
             assert isinstance(await next_item(items), abc_.StateEvent)   # the new connection
             assert rig.agent.session_connects[session_id] == 2
             assert rig.broker.proxy.sessions.count("claude") == 1
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_upstream_end_while_working_gives_command_failed(in_tmp: Path) -> None:
+def test_upstream_end_while_working_gives_command_failed(in_tmp: Path, store: CredentialStore) -> None:
     """The upstream session stream ends in the state working."""
     async def test(rig: Rig) -> None:
         session_id = rig.agent.add_session()
@@ -467,10 +468,10 @@ def test_upstream_end_while_working_gives_command_failed(in_tmp: Path) -> None:
             notice = await next_item(items)
             assert isinstance(notice, abc_.NoticeEvent)
             assert (notice.kind, notice.command_id) == ("command_failed", str(command_id))
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_broker_detects_the_reply_language_for_an_agent_that_gives_none(in_tmp: Path) -> None:
+def test_broker_detects_the_reply_language_for_an_agent_that_gives_none(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         session_id = rig.agent.add_session()
         seen: list[str] = []
@@ -493,10 +494,10 @@ def test_broker_detects_the_reply_language_for_an_agent_that_gives_none(in_tmp: 
         # Short: the default; Polish; short: the current language; a slash command: en.
         assert seen == ["en", "pl", "pl", "en"]
 
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_broker_detects_the_language_of_notices_and_statuses(in_tmp: Path) -> None:
+def test_broker_detects_the_language_of_notices_and_statuses(in_tmp: Path, store: CredentialStore) -> None:
     """A background result changes the current language of the session; other notices do not."""
     polish = "Oto obiecany dowcip o programiście, który nie lubił testów."
     async def test(rig: Rig) -> None:
@@ -523,10 +524,10 @@ def test_broker_detects_the_language_of_notices_and_statuses(in_tmp: Path) -> No
             activity = await next_item(items)
             assert isinstance(activity, abc_.StatusEvent) and activity.language == "pl"
 
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_open_command_is_forgotten_after_its_reply_and_after_delete(in_tmp: Path) -> None:
+def test_open_command_is_forgotten_after_its_reply_and_after_delete(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         session_id = rig.agent.add_session()
         async with rig.client() as bc:
@@ -546,10 +547,10 @@ def test_open_command_is_forgotten_after_its_reply_and_after_delete(in_tmp: Path
             assert rig.broker.proxy.commands
             await bc.delete_session("claude", session_id)
             assert rig.broker.proxy.commands == {}
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_client_that_goes_away_closes_the_upstream_stream(in_tmp: Path) -> None:
+def test_client_that_goes_away_closes_the_upstream_stream(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         session_id = rig.agent.add_session()
         async with rig.client() as bc:
@@ -559,10 +560,10 @@ def test_client_that_goes_away_closes_the_upstream_stream(in_tmp: Path) -> None:
             await sc.close()
             await until(lambda: rig.agent.open_streams(session_id) == 0 and rig.agent.session_ends[session_id] == 1)
             await until(lambda: rig.broker.proxy.sessions.count() == 0)
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_heartbeat_lines_on_an_idle_stream(in_tmp: Path) -> None:
+def test_heartbeat_lines_on_an_idle_stream(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         session_id = rig.agent.add_session()
         async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=rig.ssl_context())) as http:
@@ -581,11 +582,11 @@ def test_heartbeat_lines_on_an_idle_stream(in_tmp: Path) -> None:
             await asyncio.sleep(1.2)
             assert sc.connection_state is abc_.ConnectionState.CONNECTED
             assert rig.agent.session_connects[session_id] == 2
-    run(test, in_tmp, heartbeat_interval=0.1)
+    run(test, in_tmp, store, heartbeat_interval=0.1)
 
 
 @pytest.mark.parametrize("stream", ["session", "broker"])
-def test_full_send_queue_closes_the_stream(in_tmp: Path, stream: str) -> None:
+def test_full_send_queue_closes_the_stream(in_tmp: Path, store: CredentialStore, stream: str) -> None:
     """a client that reads too slowly loses its stream. The upstream stream closes too."""
     async def test(rig: Rig) -> None:
         session_id = rig.agent.add_session()
@@ -614,12 +615,12 @@ def test_full_send_queue_closes_the_stream(in_tmp: Path, stream: str) -> None:
         except (ConnectionError, OSError):
             pass
         assert reader is not None
-    run(test, in_tmp, queue_limit=5)
+    run(test, in_tmp, store, queue_limit=5)
 
 
 # --- Start and stop --------------------------------------------------------------------------
 
-def test_stop_closes_each_stream_and_leaves_no_task(in_tmp: Path) -> None:
+def test_stop_closes_each_stream_and_leaves_no_task(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         session_id = rig.agent.add_session()
         async with rig.client() as bc:
@@ -629,22 +630,22 @@ def test_stop_closes_each_stream_and_leaves_no_task(in_tmp: Path) -> None:
             await until(lambda: rig.broker.proxy.hub.count == 1)
             await rig.broker.stop()
             await until(lambda: rig.agent.open_streams(session_id) == 0 and rig.agent.open_agent_streams == 0)
-            await until(lambda: rig.docker.open_event_streams == 0)
+            await until(lambda: rig.hostops.open_watches(CONTAINER) == 0)
             assert rig.broker.proxy.hub.count == 0 and rig.broker.proxy.sessions.count() == 0
             await until(lambda: sc.connection_state is abc_.ConnectionState.RECONNECTING)
             await events.close()
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_broker_listens_on_each_address(in_tmp: Path) -> None:
+def test_broker_listens_on_each_address(in_tmp: Path, store: CredentialStore) -> None:
     async def main() -> None:
         tls = make_tls(in_tmp / "tls")
         agent = FakeAgent()
-        docker = FakeDocker("docker.sock")
+        hostops = FakeHostops(HOSTOPS_SOCKET)
         await agent.start()
-        await docker.start()
+        await hostops.start()
         conf = dataclasses.replace(settings_for(agent, tls), hosts=("127.0.0.1", "127.0.0.2"))
-        broker = Broker(conf, fake_secrets(), server_context(tls.cert, tls.key_pem, in_tmp))
+        broker = Broker(conf, store, server_context(tls.cert, tls.key_pem, in_tmp))
         port = await broker.start()
         try:
             for address in ("127.0.0.1", "127.0.0.2"):
@@ -656,25 +657,25 @@ def test_broker_listens_on_each_address(in_tmp: Path) -> None:
         finally:
             await broker.stop()
             await agent.stop()
-            await docker.stop()
+            await hostops.stop()
     asyncio.run(main())
 
 
-def test_sigterm_stops_the_broker(in_tmp: Path) -> None:
+def test_sigterm_stops_the_broker(in_tmp: Path, store: CredentialStore) -> None:
     async def main() -> None:
         tls = make_tls(in_tmp / "tls")
         agent = FakeAgent()
-        docker = FakeDocker("docker.sock")
+        hostops = FakeHostops(HOSTOPS_SOCKET)
         await agent.start()
-        await docker.start()
-        broker = Broker(settings_for(agent, tls), fake_secrets(), server_context(tls.cert, tls.key_pem, in_tmp))
+        await hostops.start()
+        broker = Broker(settings_for(agent, tls), store, server_context(tls.cert, tls.key_pem, in_tmp))
         task = asyncio.create_task(broker.run())
         await until(lambda: broker.port is not None and agent.open_agent_streams == 1)
         os.kill(os.getpid(), signal.SIGTERM)
         assert await asyncio.wait_for(task, 5) == 0
         await until(lambda: agent.open_agent_streams == 0)
         await agent.stop()
-        await docker.stop()
+        await hostops.stop()
         assert not await pending_tasks()
     asyncio.run(main())
 
@@ -707,7 +708,7 @@ def lines() -> Iterator[list[str]]:
         logger.setLevel(level)
 
 
-def test_dot_segments_of_a_url_do_not_change_the_path_at_the_agent(in_tmp: Path) -> None:
+def test_dot_segments_of_a_url_do_not_change_the_path_at_the_agent(in_tmp: Path, store: CredentialStore) -> None:
     """``..`` as a session ID or a key must not reach another operation of the agent."""
     async def test(rig: Rig) -> None:
         rig.agent.requests.clear()
@@ -724,10 +725,10 @@ def test_dot_segments_of_a_url_do_not_change_the_path_at_the_agent(in_tmp: Path)
             assert status == 404, (method, path)
         # Only the last case goes to the agent: its key is one segment with an encoded slash.
         assert rig.agent.requests == [("GET", "/config/..%2Fstatus")]
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_redirect_of_the_agent_is_not_followed(in_tmp: Path) -> None:
+def test_redirect_of_the_agent_is_not_followed(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         async with rig.client() as bc:
             rig.agent.requests.clear()
@@ -736,10 +737,10 @@ def test_redirect_of_the_agent_is_not_followed(in_tmp: Path) -> None:
             with pytest.raises(abc_.AgentUnavailableError):
                 await bc.get_config("claude")
             assert ("GET", "/sessions") not in rig.agent.requests
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_head_opens_no_stream(in_tmp: Path) -> None:
+def test_head_opens_no_stream(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         session_id = rig.agent.add_session()
         for path in ("/events", f"/agents/claude/sessions/{session_id}/events"):
@@ -749,10 +750,10 @@ def test_head_opens_no_stream(in_tmp: Path) -> None:
             assert status == 401
         assert rig.agent.session_connects[session_id] == 0
         assert rig.broker.proxy.hub.count == 0 and rig.broker.proxy.sessions.count() == 0
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_body_that_is_too_large_or_too_deep_gives_400(in_tmp: Path) -> None:
+def test_body_that_is_too_large_or_too_deep_gives_400(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         session_id = rig.agent.add_session()
         path = f"/agents/claude/sessions/{session_id}/commands"
@@ -760,10 +761,10 @@ def test_body_that_is_too_large_or_too_deep_gives_400(in_tmp: Path) -> None:
             status, text = await rig.raw("POST", path, data=data)
             assert (status, json.loads(text)["error"]) == (400, "bad_request")
         assert not [r for r in rig.agent.requests if r[0] == "POST"]
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_dropped_event_gives_a_log_line_without_the_payload(in_tmp: Path, lines: list[str]) -> None:
+def test_dropped_event_gives_a_log_line_without_the_payload(in_tmp: Path, store: CredentialStore, lines: list[str]) -> None:
     """The broker drops no event silently. The line names the agent, the session and the reason, not the content."""
     async def test(rig: Rig) -> None:
         session_id = rig.agent.add_session()
@@ -783,10 +784,10 @@ def test_dropped_event_gives_a_log_line_without_the_payload(in_tmp: Path, lines:
         assert all(line.startswith("WARNING") and "claude" in line and session_id in line for line in dropped)
         assert "text" in dropped[0] and "type" in dropped[0]
         assert not [line for line in lines if "private-user-text" in line]
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_event_with_too_many_levels_is_dropped_and_the_stream_continues(in_tmp: Path) -> None:
+def test_event_with_too_many_levels_is_dropped_and_the_stream_continues(in_tmp: Path, store: CredentialStore) -> None:
     async def test(rig: Rig) -> None:
         session_id = rig.agent.add_session()
         async with rig.client() as bc:
@@ -798,19 +799,19 @@ def test_event_with_too_many_levels_is_dropped_and_the_stream_continues(in_tmp: 
             item = await next_item(items)
             assert isinstance(item, abc_.StatusEvent) and item.text == "ok"
             assert rig.agent.session_connects[session_id] == 1
-    run(test, in_tmp)
+    run(test, in_tmp, store)
 
 
-def test_log_line_of_a_failed_login_has_no_line_break(in_tmp: Path, lines: list[str]) -> None:
+def test_log_line_of_a_failed_login_has_no_line_break(in_tmp: Path, store: CredentialStore, lines: list[str]) -> None:
     async def test(rig: Rig) -> None:
         status, _ = await rig.raw("GET", "/x%0AINFO%20forged", authorization=None)
         assert status == 401
-    run(test, in_tmp)
+    run(test, in_tmp, store)
     failed = [line for line in lines if "Authentication failed" in line]
     assert len(failed) == 1 and "\n" not in failed[0] and "%0A" in failed[0]
 
 
-def test_failure_of_the_pump_ends_the_client_stream(in_tmp: Path, lines: list[str]) -> None:
+def test_failure_of_the_pump_ends_the_client_stream(in_tmp: Path, store: CredentialStore, lines: list[str]) -> None:
     """A failure of the pump must not leave the client stream open with a dead upstream stream."""
     class Broken(UpstreamStream):
         async def events(self) -> AsyncIterator[Event]:
@@ -825,7 +826,7 @@ def test_failure_of_the_pump_ends_the_client_stream(in_tmp: Path, lines: list[st
                               heartbeat=1)
         await rig.broker.proxy._pump("claude", "ses_x", Broken(), stream)
         assert stream.waiting == 1   # the end mark
-    run(test, in_tmp)
+    run(test, in_tmp, store)
     assert [line for line in lines if "the upstream stream failed" in line]
 
 

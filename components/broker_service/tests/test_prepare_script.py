@@ -15,7 +15,7 @@ import pytest
 from ruamel.yaml import YAML
 
 PROJECT = Path(__file__).resolve().parents[3]
-FILES = ("prepare.sh", "compose.yaml", "compose.docker-socket.yaml")
+FILES = ("prepare.sh", "compose.yaml")
 # A fake docker. It records its arguments in the file named by FAKE_DOCKER_LOG.
 FAKE_DOCKER = """#!/usr/bin/env bash
 printf 'docker %s\\n' "$*" >> "$FAKE_DOCKER_LOG"
@@ -32,7 +32,6 @@ class Layout:
     base: Path
     project: Path
     docker_log: Path
-    socket: Path
     bin: Path
     home: Path
 
@@ -44,13 +43,10 @@ class Layout:
     def deploy_dir(self) -> Path:
         return self.home / "containers" / "gustaw_agent_broker"
 
-    def run(self, *args: str, socket_from_env: bool = True) -> subprocess.CompletedProcess[str]:
+    def run(self, *args: str) -> subprocess.CompletedProcess[str]:
         env = {**os.environ, "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}", "FAKE_DOCKER_LOG": str(self.docker_log),
                "HOME": str(self.home)}
-        for name in ("GUSTAW_AGENT_BROKER_DOCKER_SOCKET", "XDG_CONFIG_HOME"):
-            env.pop(name, None)
-        if socket_from_env:
-            env["GUSTAW_AGENT_BROKER_DOCKER_SOCKET"] = str(self.socket)
+        env.pop("XDG_CONFIG_HOME", None)
         return subprocess.run(["bash", str(self.project / "prepare.sh"), *args], capture_output=True, text=True, env=env)
 
     def docker_calls(self) -> list[str]:
@@ -74,11 +70,9 @@ def layout(tmp_path: Path) -> Layout:
     (bin_dir / "docker").chmod(0o755)
     (bin_dir / "id").write_text(FAKE_ID)
     (bin_dir / "id").chmod(0o755)
-    socket = tmp_path / "docker.sock"
-    socket.write_text("")
     home = tmp_path / "home"
     home.mkdir()
-    return Layout(base, project, tmp_path / "docker.log", socket, bin_dir, home)
+    return Layout(base, project, tmp_path / "docker.log", bin_dir, home)
 
 
 def test_script_syntax() -> None:
@@ -94,43 +88,18 @@ def test_dry_run_changes_nothing(layout: Layout) -> None:
     assert not layout.deploy_dir.exists() and not layout.config_dir.exists()
 
 
-def test_compose_variables_without_a_vault(layout: Layout) -> None:
+def test_compose_variables(layout: Layout) -> None:
     result = layout.run("--dry-run")
     assert result.returncode == 0, result.stderr
-    assert f"  DOCKER_GID={layout.socket.stat().st_gid}" in result.stdout
     assert f"  HOST_UID={os.getuid()}" in result.stdout and f"  HOST_GID={os.getgid()}" in result.stdout
     assert f"  HOST_CONFIG_HOME={layout.home / '.config'}" in result.stdout
-    assert "VAULT_DIR" not in result.stdout
-    assert f"  COMPOSE_FILE={layout.deploy_dir}/compose.yaml:{layout.deploy_dir}/compose.docker-socket.yaml" in result.stdout
-    assert "container control: the Docker socket" in result.stdout
+    assert "VAULT_DIR" not in result.stdout and "DOCKER" not in result.stdout and "COMPOSE_FILE" not in result.stdout
 
 
 def test_missing_override_file_stops(layout: Layout) -> None:
     result = layout.run("--dry-run", "--override", str(layout.base / "no-such-override.yaml"))
     assert result.returncode != 0
     assert "no-such-override.yaml does not exist" in result.stderr
-
-
-def test_socket_comes_from_config_env_without_the_variable(layout: Layout) -> None:
-    layout.config_dir.mkdir(parents=True)
-    (layout.config_dir / "config.env").write_text(f"GUSTAW_AGENT_BROKER_DOCKER_SOCKET={layout.socket}\n")
-    result = layout.run("--dry-run", socket_from_env=False)
-    assert result.returncode == 0, result.stderr
-    assert f"  GUSTAW_AGENT_BROKER_DOCKER_SOCKET={layout.socket}" in result.stdout
-
-
-def test_variable_replaces_the_socket_of_config_env(layout: Layout) -> None:
-    layout.config_dir.mkdir(parents=True)
-    (layout.config_dir / "config.env").write_text("GUSTAW_AGENT_BROKER_DOCKER_SOCKET=/no/such/socket\n")
-    result = layout.run("--dry-run")
-    assert result.returncode == 0, result.stderr
-    assert f"  GUSTAW_AGENT_BROKER_DOCKER_SOCKET={layout.socket}" in result.stdout
-
-
-def test_missing_docker_socket_stops(layout: Layout) -> None:
-    layout.socket.unlink()
-    result = layout.run("--dry-run")
-    assert result.returncode != 0 and "Docker socket" in result.stderr
 
 
 def test_unknown_option_is_a_usage_error(layout: Layout) -> None:
@@ -148,13 +117,8 @@ def test_run_with_override_writes_the_deploy_folder(layout: Layout) -> None:
     assert (layout.deploy_dir / "compose.yaml").read_text() == (PROJECT / "compose.yaml").read_text()
     assert (layout.deploy_dir / "compose.override.yaml").read_text() == "services: {}\n"
     env_lines = layout.env_lines()
-    assert f"HOST_UID={os.getuid()}" in env_lines and f"HOST_GID={os.getgid()}" in env_lines
-    assert f"DOCKER_GID={layout.socket.stat().st_gid}" in env_lines
-    assert f"GUSTAW_AGENT_BROKER_DOCKER_SOCKET={layout.socket}" in env_lines
-    assert not any(line.startswith("VAULT") for line in env_lines)
-    assert (layout.deploy_dir / "compose.docker-socket.yaml").is_file()
-    deploy = layout.deploy_dir
-    assert f"COMPOSE_FILE={deploy}/compose.yaml:{deploy}/compose.docker-socket.yaml:{deploy}/compose.override.yaml" in env_lines
+    assert env_lines[1:] == [f"HOST_UID={os.getuid()}", f"HOST_GID={os.getgid()}",
+                             f"HOST_CONFIG_HOME={layout.home / '.config'}"]
 
 
 def test_run_without_override_removes_an_old_override(layout: Layout) -> None:
@@ -185,11 +149,7 @@ def test_compose_file_is_ready_for_hostops_and_the_credential_daemon() -> None:
     assert isinstance(tmpfs, list) and any(str(t).startswith("/tmp:") for t in tmpfs)
     assert "group_add" not in broker
     text = (PROJECT / "compose.yaml").read_text()
-    assert "docker.sock" not in text.replace("compose.docker-socket.yaml", "") and "DOCKER_GID" not in text
-    variant = broker_service(PROJECT / "compose.docker-socket.yaml")
-    assert variant["group_add"] == ["${DOCKER_GID:?run prepare.sh}"]
-    volumes = variant["volumes"]
-    assert isinstance(volumes, list) and [v["target"] for v in volumes] == ["/var/run/docker.sock"]
+    assert "docker.sock" not in text and "DOCKER_GID" not in text
 
 
 def hostops_override(layout: Layout, vaultkeeper_grants: str = "secrets.get:\n  - {vault: vault-example}\n") -> Path:
@@ -203,17 +163,10 @@ def hostops_override(layout: Layout, vaultkeeper_grants: str = "secrets.get:\n  
     return folder / "compose.override.yaml"
 
 
-def test_hostops_grants_give_no_docker_socket(layout: Layout) -> None:
+def test_grants_files_of_the_override_folder_go_to_the_deploy_folder(layout: Layout) -> None:
     override = hostops_override(layout)
-    layout.socket.unlink()                       # a host with hostops needs no Docker socket
-    layout.deploy_dir.mkdir(parents=True)
-    (layout.deploy_dir / "compose.docker-socket.yaml").write_text("old")
     result = layout.run("--override", str(override))
     assert result.returncode == 0, result.stderr
-    assert "container control: hostops" in result.stdout
-    env_lines = layout.env_lines()
-    assert not any(line.split("=")[0] in ("DOCKER_GID", "GUSTAW_AGENT_BROKER_DOCKER_SOCKET", "COMPOSE_FILE") for line in env_lines)
-    assert not (layout.deploy_dir / "compose.docker-socket.yaml").exists()
     hostops = layout.deploy_dir / "hostops-grants.override.yaml"
     assert hostops.read_text() == ("list-containers: {}\nwatch-containers:\n  - {container: opencode}\n"
                                    f"# config {layout.home / '.config'}\n")
@@ -223,14 +176,11 @@ def test_hostops_grants_give_no_docker_socket(layout: Layout) -> None:
     assert not (layout.deploy_dir / "hostops-grants.yaml").exists()
 
 
-def test_only_the_override_of_the_host_selects_hostops(layout: Layout) -> None:
-    """A hostops-grants.yaml of the project does not select hostops: the grants of the broker are host values."""
+def test_grants_file_of_the_project_goes_to_the_deploy_folder(layout: Layout) -> None:
     (layout.project / "hostops-grants.yaml").write_text("list-containers: {}\n")
     result = layout.run()
     assert result.returncode == 0, result.stderr
-    assert "container control: hostops" not in result.stdout
-    assert f"DOCKER_GID={layout.socket.stat().st_gid}" in layout.env_lines()
-    assert (layout.deploy_dir / "compose.docker-socket.yaml").exists()
+    assert (layout.deploy_dir / "hostops-grants.yaml").read_text() == "list-containers: {}\n"
 
 
 def test_old_grants_files_go_away_without_a_source(layout: Layout) -> None:

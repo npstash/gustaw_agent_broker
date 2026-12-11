@@ -17,8 +17,9 @@ from gustaw_agent_broker_client.jsontypes import JsonObject
 from gustaw_agent_broker_client.messages import MessageError
 
 from . import logs
-from .docker import ContainerEngine, ContainerEvent
+from .docker import ContainerEvent
 from .errors import AgentError, AgentUnavailableError, DockerUnavailableError
+from .hostops import HostopsEngine
 from .language import TextLanguages
 from .provider import UpstreamStream
 from .router import AgentEntry, Router
@@ -66,7 +67,7 @@ def container_text(event: ContainerEvent) -> str:
 class EventProxy:
     """The streams of the broker. ``reconnect_interval`` is the wait between two tries to open an upstream stream."""
 
-    def __init__(self, router: Router, docker: ContainerEngine, *, heartbeat: float, queue_limit: int,
+    def __init__(self, router: Router, docker: HostopsEngine, *, heartbeat: float, queue_limit: int,
                  reconnect_interval: float, languages: TextLanguages | None = None,
                  sleep: Callable[[float], Awaitable[None]] = asyncio.sleep):
         self.router = router

@@ -57,6 +57,12 @@ class FakeHostops:
         if server is not None:
             await server.wait_closed()
 
+    @property
+    def actions(self) -> list[tuple[str, str]]:
+        """The container and the action of each control-container request."""
+        return [(str(r.get("container")), str(r.get("action"))) for r in self.requests
+                if r.get("op") == "control-container"]
+
     def open_watches(self, name: str) -> int:
         return len(self._watchers.get(name, []))
 

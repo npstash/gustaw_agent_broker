@@ -1,6 +1,6 @@
 # Architecture Decision Log (ADL)
 
-The log of the decisions that change the design. Write one line for each decision. The format is in the rule architecture-decision-log of maya-agent-kit.
+The log of the decisions that change the design. Write one line for each decision.
 
 The commit ID of each entry of 20261114 and of 20261115-01 is the last commit of the earlier repository at the time of the decision. This repository did not exist then.
 
@@ -107,3 +107,5 @@ The commit ID of each entry of 20261114 and of 20261115-01 is the last commit of
 - 20261210-04 Nestor f3153f151b97 certtool is part of the broker service; it writes no vault: it writes the private key to key.pem with the mode 600 beside the certificate and prints the auth set-system command and that the file must be deleted afterwards
 - 20261210-05 Nestor f3153f151b97 A tag gustaw_agent_broker-vX.Y.Z runs the tests, builds the image from the repository files only, pushes ghcr.io/npstash/gustaw_agent_broker:X.Y.Z and :latest, and publishes a release with the deploy bundle and SHA256SUMS; this replaces update.sh and the lookups of maya-agent-kit and of a vault folder
 - 20261210-06 Nestor f3153f151b97 The grants file of the credential daemon is maya-auth-vaultkeeper-daemon-grants.yaml with whole-vault grants {vault: <name>}
+- 20261211-01 Nestor 3c16654084be The broker controls the agent containers only through hostops; the Docker socket mode is removed; this changes 20261114-03 and 20261128-04
+- 20261211-02 Nestor 3c16654084be The broker service has one credential store and one preload of maya-auth; the preload reads each configured secret by vault, system and key, also the secrets of a disabled agent; a missing secret stops the start; this changes 20261210-03

@@ -29,10 +29,9 @@ streams:
   heartbeat_timeout_s: 45    # HEARTBEAT_TIMEOUT
   queue_limit: 100           # STREAM_QUEUE_LIMIT: waiting events of a client stream
 
-# The container control: the Docker socket, or the host operation service hostops (project gustaw_vaultkeeper).
+# The container control through the host operation service hostops (project gustaw_vaultkeeper).
 docker:
-  socket: /var/run/docker.sock   # DOCKER_SOCKET: used if hostops is empty
-  hostops: ""                    # HOSTOPS_SOCKET: empty, or the socket of hostops, e.g. /run/gustaw/hostops.sock
+  hostops: /run/gustaw/hostops.sock   # HOSTOPS_SOCKET: the socket of hostops
 
 language:
   languages: [en, pl]        # LANGUAGES
@@ -44,16 +43,15 @@ language:
 cert:
   file: server.crt
 
-# The secrets come from the credential store of maya-auth.
-# Without credentials.vault, each secret comes from its environment variable env, or from the file of <env>_FILE.
-# Give the private key with <env>_FILE: an env file cannot hold a value of more than one line.
-# With credentials.vault, each secret comes from the system entry and the key in the vault: through the credential
-# daemon at credentials.socket, or from the environment variable env. local.yaml gives the vault entry of each secret.
+# The secrets come from the credential store of maya-auth. The service reads each secret at the start.
+# Each secret comes from its system and key in the vault: through the credential daemon at credentials.socket,
+# else from the environment variable env, or from the file of <env>_FILE. Give the private key with <env>_FILE:
+# an env file cannot hold a value of more than one line. local.yaml gives the vault and the system of each secret.
 credentials:
-  vault: ""                          # empty: no vault; or the name of the vault
+  vault: ""                          # the name of the vault; local.yaml gives it
   socket: ""                         # empty: no credential daemon; or its socket, e.g. /run/gustaw/maya-auth-vaultkeeper-daemon.sock
   secrets:
-    tls_private_key: {entry: "", key: private_key, env: GUSTAW_AGENT_BROKER_TLS_PRIVATE_KEY}
-    api_username: {entry: "", key: username, env: GUSTAW_AGENT_BROKER_API_USERNAME}
-    api_password: {entry: "", key: password, env: GUSTAW_AGENT_BROKER_API_PASSWORD}
-    opencode_password: {entry: "", key: password, env: GUSTAW_AGENT_BROKER_OPENCODE_PASSWORD}
+    tls_private_key: {system: "", key: private_key, env: GUSTAW_AGENT_BROKER_TLS_PRIVATE_KEY}
+    api_username: {system: "", key: username, env: GUSTAW_AGENT_BROKER_API_USERNAME}
+    api_password: {system: "", key: password, env: GUSTAW_AGENT_BROKER_API_PASSWORD}
+    opencode_password: {system: "", key: password, env: GUSTAW_AGENT_BROKER_OPENCODE_PASSWORD}

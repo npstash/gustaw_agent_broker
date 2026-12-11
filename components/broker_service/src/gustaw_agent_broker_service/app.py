@@ -1,7 +1,7 @@
 """Start and stop the broker service.
 
-``main`` reads the configuration, preloads the secrets into the credential store of maya-auth, makes the TLS
-context and runs the broker until SIGTERM or SIGINT. The broker keeps no state on disk.
+``main`` reads the configuration, makes the credential store of maya-auth, preloads each configured secret, makes
+the TLS context and runs the broker until SIGTERM or SIGINT. The broker keeps no state on disk.
 """
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from maya_auth import CredentialStore, CredentialStoreError, CredentialStoreFact
 from . import config as cfg
 from . import logs, router, settings, tls
 from .api import Api
-from .docker import ContainerEngine, DockerEngine
 from .hostops import HostopsEngine
 from .language import TextLanguages, detector
 from .proxy import EventProxy
@@ -27,36 +26,21 @@ log = logs.get("broker")
 SHUTDOWN_TIMEOUT_S = 2.0
 
 
-def container_engine(conf: Settings) -> ContainerEngine:
-    """The container control: hostops if HOSTOPS_SOCKET is set, else the Docker socket."""
-    if conf.hostops_socket:
-        return HostopsEngine(conf.hostops_socket, inspect_timeout=conf.docker_inspect_timeout,
-                             control_timeout=conf.docker_control_timeout)
-    return DockerEngine(conf.docker_socket, inspect_timeout=conf.docker_inspect_timeout,
-                        control_timeout=conf.docker_control_timeout)
-
-
-def open_store(creds: Credentials) -> CredentialStore:
-    """The credential store with each secret of ``creds`` preloaded. Without a vault, only the environment."""
-    store = CredentialStoreFactory.default(socket=creds.socket)
-    for ref in creds.secrets.values():
-        if creds.vault:
-            store.preload(vault=creds.vault, system=ref.entry, key=ref.key, env=ref.env)
-        else:
-            store.preload(env=ref.env)
-    return store
+def preload(store: CredentialStore, creds: Credentials) -> None:
+    """Preload each secret of ``creds`` into ``store``. A missing secret raises SecretNotFoundError."""
+    with store.preload() as block:
+        for ref in creds.secrets.values():
+            block.read(vault=creds.vault, system=ref.system, key=ref.key, env=ref.env)
 
 
 def read_secret(store: CredentialStore, creds: Credentials, name: SecretName) -> str:
     """The value of the secret ``name`` of ``creds``."""
     ref = creds.secrets[name]
-    if creds.vault:
-        return store.get_secret(vault=creds.vault, system=ref.entry, key=ref.key)
-    return store.get_secret(env=ref.env)
+    return store.get_secret(vault=creds.vault, system=ref.system, key=ref.key)
 
 
 class Broker:
-    """The broker service: the API, the router, the event proxy and the container control.
+    """The broker service: the API, the router, the event proxy and the container control through hostops.
 
     ``store`` gives the API login and the OpenCode password of ``conf.credentials``. ``ssl_context`` holds the
     certificate and the key.
@@ -65,11 +49,10 @@ class Broker:
     def __init__(self, conf: Settings, store: CredentialStore, ssl_context: ssl.SSLContext):
         self.settings = conf
         self.ssl_context = ssl_context
-        self.docker = container_engine(conf)
+        self.docker = HostopsEngine(conf.hostops_socket, inspect_timeout=conf.docker_inspect_timeout,
+                                    control_timeout=conf.docker_control_timeout)
         creds = conf.credentials
-        opencode = (read_secret(store, creds, SecretName.OPENCODE_PASSWORD)
-                    if SecretName.OPENCODE_PASSWORD in creds.secrets else None)
-        self.router = router.build(conf, router.factories(opencode))
+        self.router = router.build(conf, router.factories(read_secret(store, creds, SecretName.OPENCODE_PASSWORD)))
         languages = TextLanguages(detector(conf.languages, conf.language_threshold), conf.languages[0],
                                    conf.language_min_words)
         self.proxy = EventProxy(self.router, self.docker, heartbeat=conf.heartbeat_interval,
@@ -138,7 +121,8 @@ def main() -> int:
         conf = settings.load()
         values = settings.from_config(conf)
         logs.setup(values.log_level)
-        store = open_store(values.credentials)
+        store = CredentialStoreFactory.default(socket=values.credentials.socket)
+        preload(store, values.credentials)
         key_pem = read_secret(store, values.credentials, SecretName.TLS_PRIVATE_KEY)
         context = tls.server_context(values.cert_file, key_pem, settings.TLS_SCRATCH)
         broker = Broker(values, store, context)

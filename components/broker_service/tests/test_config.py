@@ -40,10 +40,10 @@ def test_config_validator_at_load(tmp_path: Path) -> None:
 
 
 def test_secret_ref() -> None:
-    cfg.secret_ref({"entry": "a", "key": "b"})
+    cfg.secret_ref({"system": "a", "key": "b"})
     cfg.secret_ref({"env": "A_VARIABLE"})
-    cfg.secret_ref({"key": "b"})                 # the local file of the host adds the vault entry
-    bad_refs: list[JsonValue] = [{"entry": "a"}, {"key": "b", "other": "c"}, {"key": ""}, {}]
+    cfg.secret_ref({"key": "b"})                 # the local file of the host adds the system
+    bad_refs: list[JsonValue] = [{"system": "a"}, {"key": "b", "other": "c"}, {"key": ""}, {}]
     for bad in bad_refs:
         with pytest.raises(cfg.ConfigError):
             cfg.secret_ref(bad)
@@ -55,19 +55,19 @@ listen:
 credentials:
   vault: ""
   secrets:
-    token: {key: token, env: EXAMPLE_TOKEN}   # the project names no vault entry
+    token: {key: token, env: EXAMPLE_TOKEN}   # the project names no system
 """
 
 
-def test_local_file_adds_the_vault_entry_to_a_secret_reference(tmp_path: Path) -> None:
+def test_local_file_adds_the_system_to_a_secret_reference(tmp_path: Path) -> None:
     path = tmp_path / "config.yaml"
     path.write_text(SECRETS_SAMPLE, encoding="utf-8")
     local = tmp_path / "local.yaml"
-    local.write_text("credentials:\n  secrets:\n    token: {entry: \"Example System 01\"}\nlisten:\n  new: 2\n",
+    local.write_text("credentials:\n  secrets:\n    token: {system: \"Example System 01\"}\nlisten:\n  new: 2\n",
                      encoding="utf-8")
     conf = cfg.ConfigFile(path, {"credentials.secrets.token": cfg.secret_ref}, local_path=local)
     assert conf.get_str_map("credentials.secrets.token") == {
-        "key": "token", "env": "EXAMPLE_TOKEN", "entry": "Example System 01"}
+        "key": "token", "env": "EXAMPLE_TOKEN", "system": "Example System 01"}
     assert conf.unknown_keys == ["listen.new"]   # a mapping without a validator gets no new key
 
 

@@ -1,6 +1,6 @@
 """Container control through the host operation service hostops (project gustaw_vaultkeeper).
 
-The container of the broker then needs no Docker socket. Each request is one JSON line on the Unix socket of
+The container of the broker has no Docker socket. Each request is one JSON line on the Unix socket of
 hostops, on its own connection. Each answer is one JSON line (DESIGN 8.2 of gustaw_vaultkeeper):
 
 - ``inspect``: ``{"op": "list-containers"}``. The broker selects the container with the exact name.
@@ -23,7 +23,7 @@ from gustaw_agent_broker_client.jsontypes import JsonObject, JsonValue
 from gustaw_agent_broker_client.models import ContainerState
 
 from . import logs
-from .docker import ContainerEngine, ContainerEvent, ContainerInfo, container_state, parse_event
+from .docker import ContainerEvent, ContainerInfo, container_state, parse_event
 from .errors import ContainerMissingError, DockerUnavailableError
 
 log = logs.get("hostops")
@@ -80,8 +80,12 @@ async def _close(writer: asyncio.StreamWriter) -> None:
         await writer.wait_closed()
 
 
-class HostopsEngine(ContainerEngine):
-    """The container control on the socket of hostops. ``socket_path`` is the path of the Unix socket."""
+class HostopsEngine:
+    """The container control on the socket of hostops. ``socket_path`` is the path of the Unix socket.
+
+    Errors: ContainerMissingError if no container has the name; DockerUnavailableError if hostops does not
+    answer, refuses the call or gives an unexpected answer.
+    """
 
     def __init__(self, socket_path: str, *, inspect_timeout: float, control_timeout: float):
         self.socket_path = socket_path

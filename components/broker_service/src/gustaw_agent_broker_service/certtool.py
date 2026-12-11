@@ -8,7 +8,7 @@ Then print the auth command that puts the key into the vault. Delete key.pem aft
 The names in the certificate are cert.names of the configuration. A name that is an IP address
 becomes an IP address entry. Each other name becomes a DNS name.
 
-Usage: run.sh cert [--config FILE] [--vault NAME] [--entry NAME] [--cert FILE] [--days N]
+Usage: run.sh cert [--config FILE] [--vault NAME] [--system NAME] [--cert FILE] [--days N]
 """
 from __future__ import annotations
 
@@ -109,20 +109,20 @@ def cert_base(conf: cfg.ConfigFile) -> Path:
     return PROJECT
 
 
-def configured_entry(conf: cfg.ConfigFile) -> str:
-    """The vault entry of the private key. The project names no vault entry: the file of --config gives it."""
-    entry = conf.get("credentials.secrets.tls_private_key.entry", "")
-    if not isinstance(entry, str) or not entry:
-        raise cfg.ConfigError("give the vault entry of the private key: credentials.secrets.tls_private_key.entry "
-                              "in the file of --config, or --entry")
-    return entry
+def configured_system(conf: cfg.ConfigFile) -> str:
+    """The system of the private key in the vault. The project names no system: the file of --config gives it."""
+    system = conf.get("credentials.secrets.tls_private_key.system", "")
+    if not isinstance(system, str) or not system:
+        raise cfg.ConfigError("give the system of the private key: credentials.secrets.tls_private_key.system "
+                              "in the file of --config, or --system")
+    return system
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run certtool."""
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--vault", help="default: credentials.vault of the configuration")
-    parser.add_argument("--entry", help="default: credentials.secrets.tls_private_key.entry of the file of --config")
+    parser.add_argument("--system", help="default: credentials.secrets.tls_private_key.system of the file of --config")
     parser.add_argument("--cert", type=Path, help="default: cert.file of the configuration")
     parser.add_argument("--days", type=int, help="default: cert.validity_years of the configuration")
     parser.add_argument("--config", type=Path, help="the configuration of the host; it replaces default values")
@@ -132,7 +132,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             raise cfg.ConfigError(f"configuration file not found: {args.config}")
         conf = cfg.ConfigFile(CONFIG_FILE, VALIDATORS, local_path=args.config)
         key_name = conf.get_str("credentials.secrets.tls_private_key.key")
-        entry: str = args.entry or configured_entry(conf)
+        system: str = args.system or configured_system(conf)
         vault_name: str = args.vault or conf.get_str("credentials.vault")
         cert: Path = args.cert or cfg.resolve_path(cert_base(conf), conf.get_str("cert.file"))
         names = cfg.as_str_list("cert.names", conf.get("cert.names"))
@@ -149,7 +149,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"Certificate written to {cert}")
     print(f"Private key written to {key_file}")
     print("Put the key into the vault:")
-    command = ["auth", "--vault", vault_name, "set-system", entry, "--secret-file", f"{key_name}={key_file}"]
+    command = ["auth", "--vault", vault_name, "set-system", system, "--secret-file", f"{key_name}={key_file}"]
     print(f"  {shlex.join(command)}")
     print(f"Then delete {key_file}. Commit the vault change. Deploy the certificate. Then restart the broker.")
     return 0

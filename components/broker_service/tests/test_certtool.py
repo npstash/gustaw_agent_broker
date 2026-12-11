@@ -22,7 +22,7 @@ cert:
 credentials:
   vault: vault-example
   secrets:
-    tls_private_key: {{entry: "Example TLS 01"}}
+    tls_private_key: {{system: "Example TLS 01"}}
 """
 
 
@@ -80,7 +80,7 @@ def test_default_configuration_follows_the_design() -> None:
     assert conf.get_list("cert.names") == ["localhost", "127.0.0.1"]
     assert conf.get_int("cert.validity_years") == 10
     assert conf.get_str("credentials.vault") == "vault-gustaw_agent_broker"
-    assert conf.get_str_map("credentials.secrets.tls_private_key") == {"key": "private_key"}   # no vault entry
+    assert conf.get_str_map("credentials.secrets.tls_private_key") == {"key": "private_key"}   # no system
     assert cfg.resolve_path(certtool.PROJECT, conf.get_str("cert.file")) == certtool.PROJECT / "tls" / "server.crt"
 
 
@@ -116,12 +116,12 @@ def test_existing_key_file_stops_before_any_write(tmp_path: Path) -> None:
     assert (tmp_path / "key.pem").read_text(encoding="ascii") == "old" and not (tmp_path / "c.crt").exists()
 
 
-def test_options_replace_the_configured_entry_and_vault(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_options_replace_the_configured_system_and_vault(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     args = ["--config", str(make_config(tmp_path)), "--cert", str(tmp_path / "c.crt"),
-            "--entry", "Other entry", "--vault", "vault-other", "--days", "5"]
+            "--system", "Other system", "--vault", "vault-other", "--days", "5"]
     assert certtool.main(args) == 0
     command = auth_command(capsys.readouterr().out)
-    assert command[:5] == ["auth", "--vault", "vault-other", "set-system", "Other entry"]
+    assert command[:5] == ["auth", "--vault", "vault-other", "set-system", "Other system"]
     cert = x509.load_pem_x509_certificate((tmp_path / "c.crt").read_bytes())
     assert (cert.not_valid_after_utc - datetime.datetime.now(datetime.timezone.utc)).days in (4, 5)
 
@@ -141,12 +141,12 @@ def test_host_configuration_replaces_the_names_and_places_the_certificate(
     host.mkdir()
     local = host / "certtool.yaml"
     local.write_text("cert:\n  file: server.crt\n  names: [broker.example.net, 192.0.2.10]\n"
-                     "credentials:\n  secrets:\n    tls_private_key: {entry: \"Example TLS 02\"}\n", encoding="utf-8")
+                     "credentials:\n  secrets:\n    tls_private_key: {system: \"Example TLS 02\"}\n", encoding="utf-8")
     assert certtool.main(["--config", str(local)]) == 0
     cert = x509.load_pem_x509_certificate((host / "server.crt").read_bytes())
     assert san(cert) == ({"broker.example.net"}, {"192.0.2.10"})
     assert (host / "key.pem").is_file()
-    # The entry of the host, the vault and the key of the project.
+    # The system of the host, the vault and the key of the project.
     assert auth_command(capsys.readouterr().out) == [
         "auth", "--vault", "vault-gustaw_agent_broker", "set-system", "Example TLS 02",
         "--secret-file", f"private_key={host / 'key.pem'}"]
@@ -158,13 +158,13 @@ def test_missing_host_configuration_stops_before_any_write(tmp_path: Path) -> No
     assert not (tmp_path / "c.crt").exists() and not (tmp_path / "key.pem").exists()
 
 
-def test_missing_vault_entry_stops_before_any_write(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_missing_system_stops_before_any_write(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     local = tmp_path / "certtool.yaml"
     local.write_text("cert:\n  names: [broker.example.net]\n", encoding="utf-8")
     with pytest.raises(SystemExit):
         certtool.main(["--config", str(local), "--cert", str(tmp_path / "c.crt")])
     assert not (tmp_path / "c.crt").exists() and not (tmp_path / "key.pem").exists()
     capsys.readouterr()
-    # --entry gives the entry without a configuration of the host.
-    assert certtool.main(["--config", str(local), "--cert", str(tmp_path / "c.crt"), "--entry", "Example TLS 03"]) == 0
+    # --system gives the system without a configuration of the host.
+    assert certtool.main(["--config", str(local), "--cert", str(tmp_path / "c.crt"), "--system", "Example TLS 03"]) == 0
     assert auth_command(capsys.readouterr().out)[4] == "Example TLS 03"

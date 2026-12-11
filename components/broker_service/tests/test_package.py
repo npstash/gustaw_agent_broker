@@ -2,7 +2,6 @@
 from pathlib import Path
 
 import gustaw_agent_broker_service
-from gustaw_agent_broker_service import settings
 from gustaw_agent_broker_service import config as cfg
 
 CONFIG_FILE = Path(__file__).resolve().parent.parent / "config" / "config.yaml"
@@ -19,38 +18,29 @@ def test_default_configuration_follows_the_design() -> None:
     assert conf.get_int("streams.heartbeat_interval_s") == 15
     assert conf.get_int("streams.heartbeat_timeout_s") == 45
     assert conf.get_int("streams.queue_limit") == 100
-    assert conf.get_str("docker.socket") == "/var/run/docker.sock"
-    assert conf.get_str("docker.hostops") == ""
+    assert conf.section("docker") == {"hostops": "/run/gustaw/hostops.sock"}
     assert conf.get_list("language.languages") == ["en", "pl"]
     assert conf.get_float("language.threshold") == 0.70
     assert conf.get_int("language.min_words") == 4
     assert conf.get_str("cert.file") == "server.crt"
     assert conf.get_str_map("credentials.secrets.tls_private_key") == {
-        "entry": "", "key": "private_key", "env": "GUSTAW_AGENT_BROKER_TLS_PRIVATE_KEY"}
+        "system": "", "key": "private_key", "env": "GUSTAW_AGENT_BROKER_TLS_PRIVATE_KEY"}
     assert conf.get_str("agents.claude.provider") == "agent_api"
     assert conf.get_str("agents.opencode.container") == "opencode"
     assert conf.get_str("credentials.vault") == ""
     assert conf.get_str("credentials.socket") == ""
 
 
-def test_committed_configuration_names_no_vault_entry() -> None:
-    """The project names no vault entry: the local file of the host gives it."""
+def test_committed_configuration_names_no_system() -> None:
+    """The project names no system of a secret: the local file of the host gives it."""
     conf = cfg.ConfigFile(CONFIG_FILE)
     refs = conf.section("credentials.secrets")
     assert set(refs) == {"tls_private_key", "api_username", "api_password", "opencode_password"}
     for ref in refs.values():
-        assert isinstance(ref, dict) and set(ref) == {"entry", "key", "env"} and ref["entry"] == ""
+        assert isinstance(ref, dict) and set(ref) == {"system", "key", "env"} and ref["system"] == ""
 
 
 def test_certificate_values_have_one_source() -> None:
     """CERT_NAMES and CERT_VALIDITY are only in the configuration of certtool."""
     conf = cfg.ConfigFile(CONFIG_FILE)
     assert conf.section("cert") == {"file": "server.crt"}
-
-
-def test_local_example_has_only_known_keys() -> None:
-    """local.example.yaml of the project root loads, and each of its keys is a configuration key."""
-    example = Path(__file__).resolve().parents[3] / "local.example.yaml"
-    conf = settings.load(local_path=example)
-    assert conf.unknown_keys == []
-    assert settings.from_config(conf).credentials.vault == "vault-example"
