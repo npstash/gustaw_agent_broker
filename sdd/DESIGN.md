@@ -496,7 +496,7 @@ Default agents:
 
 ### 8.4 Secrets
 
-The broker service gets its secrets from the credential store of maya-auth (wheel 0.0.3, pinned by URL). The process has one store and one preload. At the start, the service makes the store with the preset `CredentialStoreFactory.default(socket=CREDENTIAL_SOCKET)`. In the preload, it reads each configured secret by VAULT, its system and its key. This includes the secrets of a disabled agent.
+The broker service gets its secrets from the credential store of maya-auth (wheel 0.0.5, pinned by URL). The process has one store and one preload. At the start, the service makes the store with the preset `CredentialStoreFactory.default(socket=CREDENTIAL_SOCKET)`. In the preload, it reads each configured secret by VAULT, its system and its key. This includes the secrets of a disabled agent.
 
 - The sources are the credential daemon at CREDENTIAL_SOCKET, then the environment variable of the secret, or the file of `<variable>_FILE`.
 - A missing secret stops the start.
@@ -543,7 +543,7 @@ The broker service gets its secrets from the credential store of maya-auth (whee
 | jsonschema | Client library | The check of each message against the schema |
 | cryptography | Client library, extra `testing` | The key pair of the verified fake of the broker API |
 | hostops (gustaw_hostops), client wheel `gustaw-hostops-client` 0.0.1 | Broker service | Container control: `containers.list`, `containers.control`, `containers.watch` |
-| maya-auth (wheel 0.0.3) | Broker service | Secrets: the credential store, through the credential daemon or the environment |
+| maya-auth (wheel 0.0.5) | Broker service | Secrets: the credential store, through the credential daemon or the environment |
 | maya-auth-vaultkeeper-daemon | Broker service with a vault | Secrets of the granted vault, through CREDENTIAL_SOCKET |
 | lingua-language-detector | Broker service | Language of the replies of each agent |
 
